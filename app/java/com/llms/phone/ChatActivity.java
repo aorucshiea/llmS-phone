@@ -10,8 +10,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -20,11 +18,8 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import org.json.JSONObject;
-
 import java.io.BufferedReader;
 import java.io.File;
-import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -35,10 +30,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 初始页：聊天。左上角抽屉是「模型列表」（像桌面版侧栏，不是会话列表），
- * 点加载直接启动服务；底部设置进入参数/日志/更新页。
- * 聊天界面是 APK 内置的 webui（assets/webui/index.html），由 WebView 拦截根路径提供，
- * 依赖 llama-server 的 /v1/chat/completions 流式接口。不再出现空白占位页或 404 JSON。
+ * 初始页：官方 llama.cpp WebUI（llama-server 自带的聊天界面）。
+ * 左上角抽屉是「模型列表」（像桌面版侧栏，不是会话列表），点加载直接启动服务；
+ * 底部设置进入参数/日志/更新页。打开 App 不再有空白占位页。
  */
 public class ChatActivity extends Activity {
     private FrameLayout root;
@@ -50,10 +44,6 @@ public class ChatActivity extends Activity {
     private int drawerWidth;
     private int port = 8081;
     private String loadedUrl;
-    private String currentModel = "";
-    private String uiState = "starting";
-    private String uiStateText = "正在启动模型…";
-    private boolean webReady = false;
     private volatile boolean starting = false;
     private int startToken = 0;
 
@@ -149,27 +139,7 @@ public class ChatActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-                String path = req.getUrl() == null ? "" : req.getUrl().getPath();
-                if ("/".equals(path) || "/index.html".equals(path)) {
-                    try {
-                        return new WebResourceResponse("text/html", "utf-8",
-                                getAssets().open("webui/index.html"));
-                    } catch (IOException e) {
-                        return null;
-                    }
-                }
-                return null;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                webReady = true;
-                pushUi();
-            }
-        });
+        web.setWebViewClient(new WebViewClient());
         content.addView(web, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(content, new FrameLayout.LayoutParams(
@@ -346,12 +316,12 @@ public class ChatActivity extends Activity {
         getSharedPreferences("llms", MODE_PRIVATE).edit()
                 .putString("model", f.getAbsolutePath()).apply();
         closeDrawer();
-        if (webReady) {
-            web.evaluateJavascript("llmsClear();", null);
-        }
-        currentModel = baseName(f);
+        loadedUrl = null;
         starting = false;
         MainActivity.stopServerNow();
+        if (web != null) {
+            web.loadUrl("about:blank");
+        }
         startServer(f);
     }
 
@@ -376,7 +346,6 @@ public class ChatActivity extends Activity {
         }
         if (m == null) {
             status.setText("没有模型");
-            setUiState("error", "还没有模型，点左上角 ☰ 选择或下载");
             openDrawer();
             return;
         }
@@ -389,12 +358,10 @@ public class ChatActivity extends Activity {
         port = parseInt(sp.getString("port", "8081"), 8081);
         int ctx = parseInt(sp.getString("ctx", "4096"), 4096);
         int threads = parseInt(sp.getString("threads", "0"), 0);
-        currentModel = baseName(model);
 
         File bin = new File(getApplicationInfo().nativeLibraryDir, "libllama-server.so");
         if (!bin.isFile()) {
             status.setText("APK 缺少 llama-server");
-            setUiState("error", "APK 缺少 llama-server");
             return;
         }
         List<String> cmd = new ArrayList<>();
@@ -415,8 +382,6 @@ public class ChatActivity extends Activity {
         MainActivity.addLog("启动：" + String.join(" ", cmd));
         starting = true;
         status.setText("正在启动服务…");
-        setUiState("starting", "正在启动模型…");
-        loadPage();
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
@@ -447,7 +412,6 @@ public class ChatActivity extends Activity {
                 runOnUiThread(() -> {
                     if (token == startToken && !starting) {
                         status.setText("服务已停止");
-                        setUiState("error", "服务已停止，点左上角 ☰ 重新选择模型");
                     }
                 });
             }).start();
@@ -456,16 +420,6 @@ public class ChatActivity extends Activity {
             starting = false;
             MainActivity.addLog("[错误] " + e);
             status.setText("启动失败：" + e.getMessage());
-            setUiState("error", "启动失败：" + e.getMessage());
-        }
-    }
-
-    private void loadPage() {
-        String url = "http://127.0.0.1:" + port + "/";
-        if (!url.equals(loadedUrl)) {
-            loadedUrl = url;
-            webReady = false;
-            web.loadUrl(url);
         }
     }
 
@@ -492,8 +446,7 @@ public class ChatActivity extends Activity {
                                 return;
                             }
                             starting = false;
-                            status.setText("服务运行中 · :" + port);
-                            setUiState("ready", "");
+                            loadChat();
                         });
                         return;
                     }
@@ -516,25 +469,21 @@ public class ChatActivity extends Activity {
             }
             starting = false;
             status.setText("启动失败：" + why);
-            setUiState("error", "启动失败：" + why);
             openDrawer();
         });
     }
 
-    private void setUiState(String state, String text) {
-        uiState = state;
-        uiStateText = text == null ? "" : text;
-        pushUi();
-    }
-
-    private void pushUi() {
-        if (web == null || !webReady) {
+    private void loadChat() {
+        if (!MainActivity.serverRunning()) {
+            status.setText("服务未启动");
             return;
         }
-        String js = "llmsSetState(" + JSONObject.quote(uiState) + ","
-                + JSONObject.quote(uiStateText) + ");"
-                + "llmsSetModel(" + JSONObject.quote(currentModel) + ");";
-        web.evaluateJavascript(js, null);
+        status.setText("服务运行中 · :" + port);
+        String url = "http://127.0.0.1:" + port + "/";
+        if (!url.equals(loadedUrl)) {
+            web.loadUrl(url);
+            loadedUrl = url;
+        }
     }
 
     @Override
@@ -542,35 +491,19 @@ public class ChatActivity extends Activity {
         super.onResume();
         SharedPreferences sp = getSharedPreferences("llms", MODE_PRIVATE);
         int prefPort = parseInt(sp.getString("port", "8081"), 8081);
-        currentModel = savedModelName();
         if (starting) {
-            setUiState("starting", "正在启动模型…");
-            loadPage();
             return;
         }
         if (MainActivity.serverRunning()) {
             port = MainActivity.serverPort > 0 ? MainActivity.serverPort : prefPort;
-            status.setText("服务运行中 · :" + port);
-            setUiState("ready", "");
-            loadPage();
+            loadChat();
         } else {
             if (prefPort != port) {
                 port = prefPort;
                 loadedUrl = null;
             }
             status.setText("服务未启动");
-            setUiState("error", "服务未启动，点左上角 ☰ 选择模型");
-            loadPage();
         }
-    }
-
-    private String savedModelName() {
-        String saved = getSharedPreferences("llms", MODE_PRIVATE)
-                .getString("model", "");
-        if (saved.isEmpty()) {
-            return currentModel;
-        }
-        return baseName(new File(saved));
     }
 
     @Override

@@ -4,13 +4,13 @@
 
 A minimal **Android** companion for [llmS](https://github.com/aorucshiea/llmS): run llama.cpp **on the phone**, no PC required.
 
-One APK = a chat-first launcher + the official llama.cpp Android arm64 binaries. Open the app and you land in chat; the left drawer is a model list (not a conversation list), so you can load a GGUF with one tap.
+One APK = a chat-first launcher + the official llama.cpp Android arm64 binaries. Open the app and you land in **llama.cpp's official Llama Chat UI**; the left drawer is a model list (not a conversation list), so you can load a GGUF with one tap.
 
-## Status (v0.1.4)
+## Status (v0.1.5)
 
 - **Opens straight into chat** — no placeholder page; models auto-load on launch
 - **Left drawer = model list**, matching the desktop sidebar: model name, size / quant / GGUF, a load button, and settings at the bottom
-- **Built-in chat UI** (bundled in the APK): streaming replies, markdown/code rendering, stop generation, suggestions, new chat — never the server's raw 404 page
+- **Official chat UI**: the page is llama.cpp's embedded Llama Chat WebUI, served by the bundled `llama-server` — no custom replacement page
 - Pick a `.gguf` via the system file picker (copied into app storage)
 - Auto-discovers models in the app's internal `models/` directory
 - **Model download**: search Hugging Face (or the hf-mirror mirror), inspect GGUF files and download with progress — LM Studio style
@@ -19,11 +19,11 @@ One APK = a chat-first launcher + the official llama.cpp Android arm64 binaries.
 - Start / stop a local llama-server; live log view
 - Single server, CPU backend, foreground only
 
-**Verified** on the Android emulator (x86_64) for v0.1.4: chat-first launch, bundled streaming chat, model switching from the drawer. On a real device (iQOO Z3 / V2073A, Android 13, arm64): install, bundled `llama-server` startup, inference, search → download, and check update → download → system installer.
+**Verified** on the Android emulator (x86_64) for v0.1.5: chat-first launch, official Llama Chat UI, streaming reply, model switching from the drawer. On a real device (iQOO Z3 / V2073A, Android 13, arm64): install, bundled `llama-server` startup, inference, search → download, and check update → download → system installer.
 
-![Chat](docs/chat_auto.png)
+![Official chat UI](docs/chat_official.png)
 ![Model drawer](docs/drawer.png)
-![Streaming reply](docs/chat_live.png)
+![Streaming reply](docs/chat_reply.png)
 ![Model download](docs/emu_download.png)
 ![Update check](docs/update_new.png)
 ![System installer](docs/update_install.png)
@@ -35,7 +35,7 @@ Not included yet: plugins, MCP, multi-line routing, workspaces, background servi
 - Bundles `llama-server` (and its `lib*.so` runtime) from the official llama.cpp release `llama-bXXXXX-bin-android-arm64.tar.gz`
 - The loader is packaged as `lib/arm64-v8a/libllama-server.so` so Android extracts it into `nativeLibraryDir` on install
 - The app spawns it with `LD_LIBRARY_PATH` pointing at the same directory
-- The chat page is a self-contained web UI shipped inside the APK (`app/assets/webui/index.html`); a `WebViewClient` serves it for `/` while everything else goes to `llama-server`'s OpenAI-compatible API
+- The chat page is llama-server's embedded Llama Chat WebUI, served from `127.0.0.1:<port>/`
 
 ## Build
 
@@ -48,18 +48,26 @@ Requirements: JDK 11+, Android SDK (build-tools 35, platform android-36). Gradle
 pwsh -File build.ps1
 ```
 
-Output: `build/llmS-phone-0.1.4-universal.apk` (signed with a local debug keystore).
+Output: `build/llmS-phone-0.1.5-universal.apk` (signed with a local debug keystore).
 
 ### Optional: x86_64 for emulators
 
-The official llama.cpp release has no x86_64 Android build. To test on an emulator, build it with the NDK:
+The official llama.cpp release has no x86_64 Android build. To test on an emulator, build it with the NDK (with the official UI embedded):
 
 ```powershell
+# 1) extract the prebuilt official UI so llama-server embeds it
+curl.exe -L -o vendor/llama-bXXXXX-ui.tar.gz `
+  https://github.com/ggml-org/llama.cpp/releases/download/bXXXXX/llama-bXXXXX-ui.tar.gz
+New-Item -ItemType Directory -Force vendor/src/ui/apps/chat/dist | Out-Null
+tar -xzf vendor/llama-bXXXXX-ui.tar.gz -C vendor/src/ui/apps/chat/dist --strip-components=1
+
+# 2) build the server
 cmake -S vendor/src -B vendor/build-x86_64 -G Ninja `
   -DCMAKE_TOOLCHAIN_FILE="$env:ANDROID_HOME\ndk\27.2.12479018\build\cmake\android.toolchain.cmake" `
   -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release `
   -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF -DGGML_OPENMP=OFF `
-  -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON
+  -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON `
+  -DLLAMA_BUILD_UI=ON
 cmake --build vendor/build-x86_64 --target llama-server -j 24
 ```
 
@@ -68,7 +76,7 @@ Copy the result to `vendor/x86_64/llama-server` (strip it to shrink), then rerun
 ## Install
 
 ```text
-adb install -r build/llmS-phone-0.1.4-universal.apk
+adb install -r build/llmS-phone-0.1.5-universal.apk
 ```
 
 Or copy the APK to the phone and open it (allow install from unknown sources).
@@ -79,7 +87,7 @@ Or copy the APK to the phone and open it (allow install from unknown sources).
 - Models live in the app's internal storage (`/data/data/com.llms.phone/files/models`) and are removed on uninstall.
 - The downloader uses `hf-mirror.com` by default (better reachability in China); uncheck "镜像" to use huggingface.co.
 - Large models need enough RAM; start with small 4B–8B quantized GGUFs.
-- The chat page is bundled with the app and talks to the local server's OpenAI-compatible API, so it works regardless of whether the llama.cpp build ships its own web UI.
+- The chat page is llama-server's built-in Llama Chat UI; the app only adds the native top bar and the model drawer.
 - The server stops when the app process is killed. A foreground service is planned.
 
 ## License
@@ -92,13 +100,13 @@ Or copy the APK to the phone and open it (allow install from unknown sources).
 
 llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llama.cpp。
 
-一个 APK = 聊天首屏 + llama.cpp 官方 Android arm64 预编译产物。打开就是聊天页，左侧抽屉是模型列表（不是会话列表），点一下「加载」即可。
+一个 APK = 聊天首屏 + llama.cpp 官方 Android arm64 预编译产物。打开就是 **llama.cpp 官方 Llama Chat 界面**；左侧抽屉是模型列表（不是会话列表），点一下「加载」即可。
 
-## 当前能力（v0.1.4）
+## 当前能力（v0.1.5）
 
 - **打开即聊天**：没有空白占位页，启动时自动加载上次使用的模型
 - **左侧抽屉 = 模型列表**，对齐桌面版侧栏：模型名、大小 / 量化 / GGUF、加载按钮，底部「设置」
-- **内置聊天界面**（打包在 APK 里）：流式回复、Markdown/代码块、停止生成、建议问题、「新对话」，不会再出现服务端 404 页面
+- **官方聊天界面**：页面就是 `llama-server` 内置的 Llama Chat WebUI，不是自定义替代页
 - 系统文件选择器选 `.gguf`（复制进应用目录）
 - 自动发现应用内部 `models/` 目录里的模型
 - **模型下载**：搜索 Hugging Face（或 hf-mirror 镜像）、查看仓库里的 GGUF、带进度下载，类似 LM Studio
@@ -107,11 +115,11 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 - 启动 / 停止本地 llama-server，实时日志
 - 单服务、CPU 后端、仅前台运行
 
-**已验证**：v0.1.4 在 Android 模拟器（x86_64）上验证了聊天首屏、内置流式聊天、抽屉切换模型；真机 iQOO Z3（V2073A，Android 13，arm64）验证了安装、内置 `llama-server` 启动、推理、搜索下载，以及「检查更新 → 下载 → 系统安装器」全链路。
+**已验证**：v0.1.5 在 Android 模拟器（x86_64）上验证了聊天首屏、官方 Llama Chat 界面、流式回复、抽屉切换模型；真机 iQOO Z3（V2073A，Android 13，arm64）验证了安装、内置 `llama-server` 启动、推理、搜索下载，以及「检查更新 → 下载 → 系统安装器」全链路。
 
-![聊天首屏](docs/chat_auto.png)
+![官方聊天界面](docs/chat_official.png)
 ![模型抽屉](docs/drawer.png)
-![流式回复](docs/chat_live.png)
+![流式回复](docs/chat_reply.png)
 ![模型下载](docs/emu_download.png)
 ![检查更新](docs/update_new.png)
 ![系统安装器](docs/update_install.png)
@@ -123,7 +131,7 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 - 打包 llama.cpp 官方 `llama-bXXXXX-bin-android-arm64.tar.gz` 里的 `llama-server` 与 `lib*.so`
 - 加载器以 `lib/arm64-v8a/libllama-server.so` 形式打包，安装时被解压到 `nativeLibraryDir`
 - 启动时把 `LD_LIBRARY_PATH` 指向同一目录
-- 聊天页是 APK 自带的网页界面（`app/assets/webui/index.html`）；`WebViewClient` 拦截根路径返回它，其余请求直连 `llama-server` 的 OpenAI 兼容接口
+- 聊天页就是 `llama-server` 内置的 Llama Chat WebUI，从 `127.0.0.1:<端口>/` 加载
 
 ## 构建
 
@@ -136,18 +144,26 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 pwsh -File build.ps1
 ```
 
-产物：`build/llmS-phone-0.1.4-universal.apk`（使用本地 debug keystore 签名）。
+产物：`build/llmS-phone-0.1.5-universal.apk`（使用本地 debug keystore 签名）。
 
 ### 可选：给模拟器编 x86_64
 
-llama.cpp 官方不提供 Android x86_64 包，需要用 NDK 自己编：
+llama.cpp 官方不提供 Android x86_64 包，需要用 NDK 自己编（并嵌入官方 UI）：
 
 ```powershell
+# 1) 解压官方 UI，编译时嵌入 llama-server
+curl.exe -L -o vendor/llama-bXXXXX-ui.tar.gz `
+  https://github.com/ggml-org/llama.cpp/releases/download/bXXXXX/llama-bXXXXX-ui.tar.gz
+New-Item -ItemType Directory -Force vendor/src/ui/apps/chat/dist | Out-Null
+tar -xzf vendor/llama-bXXXXX-ui.tar.gz -C vendor/src/ui/apps/chat/dist --strip-components=1
+
+# 2) 编译服务端
 cmake -S vendor/src -B vendor/build-x86_64 -G Ninja `
   -DCMAKE_TOOLCHAIN_FILE="$env:ANDROID_HOME\ndk\27.2.12479018\build\cmake\android.toolchain.cmake" `
   -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release `
   -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF -DGGML_OPENMP=OFF `
-  -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON
+  -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON `
+  -DLLAMA_BUILD_UI=ON
 cmake --build vendor/build-x86_64 --target llama-server -j 24
 ```
 
@@ -156,7 +172,7 @@ cmake --build vendor/build-x86_64 --target llama-server -j 24
 ## 安装
 
 ```text
-adb install -r build/llmS-phone-0.1.4-universal.apk
+adb install -r build/llmS-phone-0.1.5-universal.apk
 ```
 
 或把 APK 传到手机直接打开安装（允许未知来源）。
@@ -168,7 +184,7 @@ adb install -r build/llmS-phone-0.1.4-universal.apk
 - 下载器默认走 `hf-mirror.com`（国内可达性更好），取消勾选「镜像」则用 huggingface.co
 - 检查更新访问 GitHub API；首次安装更新需要允许「安装未知应用」
 - 大模型需要足够内存，建议先用 4B–8B 的量化 GGUF
-- 聊天页内置在 APK 中，通过本地服务的 OpenAI 兼容接口通信，不依赖 llama.cpp 版本是否自带网页 UI
+- 聊天页是 `llama-server` 自带的 Llama Chat 界面，App 只增加了原生顶栏和模型抽屉
 - 应用进程被系统杀掉后服务停止；前台服务在计划中
 
 ## 许可
