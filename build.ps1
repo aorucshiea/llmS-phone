@@ -1,7 +1,7 @@
 # llmS-phone 构建脚本：不依赖 Gradle，直接用 Android SDK build-tools 产出签名 APK。
 # 用法：pwsh -File build.ps1
 param(
-    [string]$Version = "0.1.3",
+    [string]$Version = "0.1.4",
     [string]$Sdk = "C:\Android\sdk"
 )
 
@@ -81,6 +81,14 @@ try {
         try { $in.CopyTo($out) } finally { $in.Dispose(); $out.Dispose() }
     }
     Add-ZipEntry $zip (Join-Path $dex "classes.dex") "classes.dex"
+    # assets 手动打包：aapt2 在 Windows 上会写入反斜杠路径，Android 读不到
+    $assetDir = Join-Path $root "app\assets"
+    if (Test-Path $assetDir) {
+        Get-ChildItem $assetDir -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($assetDir.Length + 1).Replace('\', '/')
+            Add-ZipEntry $zip $_.FullName "assets/$rel"
+        }
+    }
     foreach ($abi in @("arm64-v8a", "x86_64")) {
         $d = Join-Path $build "jniLibs\$abi"
         if (Test-Path $d) {

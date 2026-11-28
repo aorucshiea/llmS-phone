@@ -51,11 +51,44 @@ public class MainActivity extends Activity {
     private static final int REQ_DL = 43;
     private static final String PREFS = "llms";
     private static Process server;
+    /** 当前服务实际使用的端口（聊天页恢复时以此为准）。 */
+    public static volatile int serverPort = 0;
     private static final StringBuilder LOG = new StringBuilder();
 
     /** 聊天页用来判断服务是否在运行（同一进程）。 */
     public static boolean serverRunning() {
         return server != null;
+    }
+
+    /** 聊天页自动启动服务后把进程交给设置页共享。 */
+    public static void adoptServer(Process p) {
+        server = p;
+    }
+
+    public static void releaseServer(Process p) {
+        if (server == p) {
+            server = null;
+            serverPort = 0;
+        }
+    }
+
+    /** 切换模型时停掉当前服务。 */
+    public static void stopServerNow() {
+        Process p = server;
+        server = null;
+        serverPort = 0;
+        if (p != null) {
+            p.destroy();
+        }
+    }
+
+    public static void addLog(String s) {
+        synchronized (LOG) {
+            LOG.append(s).append('\n');
+            if (LOG.length() > 200_000) {
+                LOG.delete(0, LOG.length() - 150_000);
+            }
+        }
     }
 
     private EditText ctxInput;
@@ -453,6 +486,7 @@ public class MainActivity extends Activity {
             env.put("LD_LIBRARY_PATH", old == null ? libDir : libDir + ":" + old);
             Process p = pb.start();
             server = p;
+            serverPort = port;
             new Thread(() -> {
                 try (BufferedReader r = new BufferedReader(
                         new InputStreamReader(p.getInputStream()))) {
@@ -471,6 +505,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (server == p) {
                         server = null;
+                        serverPort = 0;
                         statusText.setText("服务已停止");
                     }
                 });
@@ -490,6 +525,7 @@ public class MainActivity extends Activity {
             return;
         }
         server = null;
+        serverPort = 0;
         p.destroy();
         statusText.setText("正在停止服务…");
         append("已请求停止服务");
