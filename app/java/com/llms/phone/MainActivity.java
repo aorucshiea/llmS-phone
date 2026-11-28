@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         buildUi();
         restore();
+        discoverModels();
         refreshModel();
         if (server != null) {
             statusText.setText("服务已在运行");
@@ -180,6 +181,39 @@ public class MainActivity extends Activity {
         ctxInput.setText(sp.getString("ctx", "4096"));
         threadsInput.setText(sp.getString("threads", "0"));
         portInput.setText(sp.getString("port", "8081"));
+        // adb / 自动化测试：允许 --es model <绝对路径> 直接指定模型
+        Intent it = getIntent();
+        String extra = it == null ? null : it.getStringExtra("model");
+        if (extra != null && !extra.isEmpty()) {
+            File f = new File(extra);
+            if (f.isFile()) {
+                modelFile = f;
+            }
+        }
+    }
+
+    /** 自动发现 Android/data/<包名>/files/models 下的 GGUF（adb push 可直接用）。 */
+    private void discoverModels() {
+        if (modelFile != null && modelFile.isFile()) {
+            return;
+        }
+        File ext = getExternalFilesDir(null);
+        if (ext == null) {
+            return;
+        }
+        File dir = new File(ext, "models");
+        File[] fs = dir.listFiles();
+        if (fs == null) {
+            return;
+        }
+        for (File f : fs) {
+            if (f.isFile() && f.getName().toLowerCase().endsWith(".gguf")) {
+                modelFile = f;
+                save();
+                append("自动发现模型：" + f.getAbsolutePath());
+                break;
+            }
+        }
     }
 
     private void save() {
