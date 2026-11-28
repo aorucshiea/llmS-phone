@@ -6,20 +6,23 @@ A minimal **Android** companion for [llmS](https://github.com/aorucshiea/llmS): 
 
 One APK = a tiny launcher UI + the official llama.cpp Android arm64 binaries. Pick a GGUF, start a local `llama-server`, and chat through its built-in web UI.
 
-## Status (v0.1.1)
+## Status (v0.1.2)
 
 - Pick a `.gguf` via the system file picker (copied into app storage)
 - Auto-discovers models in the app's internal `models/` directory
 - **Model download**: search Hugging Face (or the hf-mirror mirror), inspect GGUF files and download with progress — LM Studio style
+- **Check for updates**: queries GitHub Releases, downloads the new APK in-app and hands it to the system installer; every failure shows an explicit dialog
 - Configure context / threads / port
 - Start / stop a local llama-server; live log view
 - Open the built-in chat UI served at `127.0.0.1:<port>`
 - Single server, CPU backend, foreground only
 
-**Verified** on a real device (iQOO Z3 / V2073A, Android 13, arm64) and on the Android emulator (x86_64): install, bundled `llama-server` startup, model load, completion inference, web chat UI, and the search → download flow.
+**Verified** on a real device (iQOO Z3 / V2073A, Android 13, arm64) and on the Android emulator (x86_64): install, bundled `llama-server` startup, model load, completion inference, web chat UI, search → download, and check update → download → system installer.
 
 ![llmS-phone](docs/emu_main.png)
 ![Model download](docs/emu_download.png)
+![Update check](docs/update_new.png)
+![System installer](docs/update_install.png)
 
 Not included yet: plugins, MCP, multi-line routing, workspaces, background service, GPU backends.
 
@@ -41,7 +44,7 @@ Requirements: JDK 11+, Android SDK (build-tools 35, platform android-36). Gradle
 pwsh -File build.ps1
 ```
 
-Output: `build/llmS-phone-0.1.1-universal.apk` (signed with a local debug keystore).
+Output: `build/llmS-phone-0.1.2-universal.apk` (signed with a local debug keystore).
 
 ### Optional: x86_64 for emulators
 
@@ -61,7 +64,7 @@ Copy the result to `vendor/x86_64/llama-server` (strip it to shrink), then rerun
 ## Install
 
 ```text
-adb install -r build/llmS-phone-0.1.1-universal.apk
+adb install -r build/llmS-phone-0.1.2-universal.apk
 ```
 
 Or copy the APK to the phone and open it (allow install from unknown sources).
@@ -87,20 +90,23 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 
 一个 APK = 一个简单的启动界面 + llama.cpp 官方 Android arm64 预编译产物。选一个 GGUF，启动本地 `llama-server`，用它的内置网页聊天。
 
-## 当前能力（v0.1.1）
+## 当前能力（v0.1.2）
 
 - 系统文件选择器选 `.gguf`（复制进应用目录）
 - 自动发现应用内部 `models/` 目录里的模型
 - **模型下载**：搜索 Hugging Face（或 hf-mirror 镜像）、查看仓库里的 GGUF、带进度下载，类似 LM Studio
+- **检查更新**：查询 GitHub Releases，应用内下载新 APK 并拉起系统安装器；网络/解析/下载失败都有明确弹窗
 - 设置上下文 / 线程 / 端口
 - 启动 / 停止本地 llama-server，实时日志
 - 打开 `127.0.0.1:<端口>` 的内置聊天页面
 - 单服务、CPU 后端、仅前台运行
 
-**已验证**：真机 iQOO Z3（V2073A，Android 13，arm64）与 Android 模拟器（x86_64）——安装、内置 `llama-server` 启动、模型加载、补全推理、网页聊天，以及「搜索 → 下载」全链路。
+**已验证**：真机 iQOO Z3（V2073A，Android 13，arm64）与 Android 模拟器（x86_64）——安装、内置 `llama-server` 启动、模型加载、补全推理、网页聊天、搜索下载，以及「检查更新 → 下载 → 系统安装器」全链路。
 
 ![llmS-phone](docs/emu_main.png)
 ![模型下载](docs/emu_download.png)
+![检查更新](docs/update_new.png)
+![系统安装器](docs/update_install.png)
 
 暂未包含：插件、MCP、多线路、工作区、后台服务、GPU 后端。
 
@@ -122,7 +128,7 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 pwsh -File build.ps1
 ```
 
-产物：`build/llmS-phone-0.1.1-universal.apk`（使用本地 debug keystore 签名）。
+产物：`build/llmS-phone-0.1.2-universal.apk`（使用本地 debug keystore 签名）。
 
 ### 可选：给模拟器编 x86_64
 
@@ -142,7 +148,7 @@ cmake --build vendor/build-x86_64 --target llama-server -j 24
 ## 安装
 
 ```text
-adb install -r build/llmS-phone-0.1.1-universal.apk
+adb install -r build/llmS-phone-0.1.2-universal.apk
 ```
 
 或把 APK 传到手机直接打开安装（允许未知来源）。
@@ -152,6 +158,7 @@ adb install -r build/llmS-phone-0.1.1-universal.apk
 - 默认 APK 是 `arm64-v8a`；模拟器需要额外编 x86_64
 - 模型存放在应用内部存储（`/data/data/com.llms.phone/files/models`），卸载会删除
 - 下载器默认走 `hf-mirror.com`（国内可达性更好），取消勾选「镜像」则用 huggingface.co
+- 检查更新访问 GitHub API；首次安装更新需要允许「安装未知应用」
 - 大模型需要足够内存，建议先用 4B–8B 的量化 GGUF
 - 聊天需要模型自带 chat template；只有补全能力的 GGUF（如 stories15M）可用 `/completion` 验证
 - 应用进程被系统杀掉后服务停止；前台服务在计划中

@@ -1,14 +1,19 @@
 package com.llms.phone;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.Log;
 import android.util.TypedValue;
@@ -17,15 +22,22 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +62,9 @@ public class MainActivity extends Activity {
     private ScrollView logScroll;
     private File modelFile;
     private String dlBase;
+    private String updateApi;
+    private volatile boolean updateCancelled = false;
+    private volatile HttpURLConnection updateConn = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -57,6 +72,10 @@ public class MainActivity extends Activity {
         Log.i("llmS", "onCreate");
         buildUi();
         dlBase = getIntent().getStringExtra("dl_base");
+        updateApi = getIntent().getStringExtra("update_api");
+        if (updateApi == null || updateApi.isEmpty()) {
+            updateApi = "https://api.github.com/repos/aorucshiea/llmS-phone/releases/latest";
+        }
         restore();
         discoverModels();
         refreshModel();
@@ -81,12 +100,23 @@ public class MainActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
         root.setBackgroundColor(0xFF101014);
 
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
         title.setText("llmS-phone");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setTextColor(0xFFF2F2F2);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        titleRow.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button checkUpdate = new Button(this);
+        checkUpdate.setText("检查更新");
+        checkUpdate.setAllCaps(false);
+        checkUpdate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        checkUpdate.setOnClickListener(v -> checkUpdate());
+        titleRow.addView(checkUpdate);
+        root.addView(titleRow);
 
         TextView sub = new TextView(this);
         sub.setText("本机 llama.cpp 推理 · 单文件 APK");
@@ -504,6 +534,317 @@ public class MainActivity extends Activity {
             logView.setText(LOG.toString());
         }
         logScroll.post(() -> logScroll.fullScroll(ScrollView.FOCUS_DOWN));
+    }
+
+    private String currentVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "0";
+        }
+    }
+
+    private static List<Long> verParts(String v) {
+        List<Long> out = new ArrayList<>();
+        String s = v.trim();
+        if (!s.isEmpty() && (s.charAt(0) == 'v' || s.charAt(0) == 'V')) {
+            s = s.substring(1);
+        }
+        StringBuilder num = new StringBuilder();
+        for (char c : s.toCharArray()) {
+            if (Character.isDigit(c)) {
+                num.append(c);
+            } else if (c == '.') {
+                out.add(num.length() == 0 ? 0L : Long.parseLong(num.toString()));
+                num.setLength(0);
+            } else {
+                break;
+            }
+        }
+        out.add(num.length() == 0 ? 0L : Long.parseLong(num.toString()));
+        return out;
+    }
+
+    private static boolean versionNewer(String current, String tag) {
+        List<Long> a = verParts(current);
+        List<Long> b = verParts(tag);
+        for (int i = 0; i < Math.max(a.size(), b.size()); i++) {
+            long x = i < a.size() ? a.get(i) : 0;
+            long y = i < b.size() ? b.get(i) : 0;
+            if (y > x) {
+                return true;
+            }
+            if (y < x) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private void checkUpdate() {
+        statusText.setText("正在检查更新…");
+        new Thread(() -> {
+            try {
+                JSONObject o = new JSONObject(httpGet(updateApi));
+                String tag = o.optString("tag_name", "");
+                String notes = o.optString("body", "");
+                if (tag.isEmpty()) {
+                    throw new IOException("更新信息缺少版本号");
+                }
+                String apkUrl = "";
+                String apkName = "";
+                long apkSize = 0;
+                JSONArray assets = o.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject a = assets.optJSONObject(i);
+                        if (a == null) {
+                            continue;
+                        }
+                        String n = a.optString("name", "");
+                        if (n.toLowerCase().endsWith(".apk")) {
+                            apkUrl = a.optString("browser_download_url", "");
+                            apkName = n;
+                            apkSize = a.optLong("size", 0);
+                            break;
+                        }
+                    }
+                }
+                final String ft = tag;
+                final String fu = apkUrl;
+                final String fname = apkName;
+                final long fsize = apkSize;
+                final String msg = notes;
+                runOnUiThread(() -> {
+                    String cur = currentVersion();
+                    statusText.setText("当前 v" + cur + " · 最新 " + ft);
+                    if (!versionNewer(cur, ft)) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("已是最新版本")
+                                .setMessage("当前版本 v" + cur)
+                                .setPositiveButton("好", null)
+                                .show();
+                        return;
+                    }
+                    if (fu.isEmpty()) {
+                        showError("检查更新", "新版本 " + ft
+                                + " 没有 APK 资产，请到 GitHub Releases 手动下载。");
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("发现新版本 " + ft)
+                            .setMessage(truncate(msg.isEmpty() ? "（无更新说明）" : msg, 1500)
+                                    + "\n\n当前版本 v" + cur)
+                            .setPositiveButton("下载并安装",
+                                    (d, w) -> downloadUpdate(fu, fname, fsize))
+                            .setNegativeButton("取消", null)
+                            .show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    statusText.setText("检查更新失败");
+                    showError("检查更新失败", e.getMessage()
+                            + "\n\n请检查网络连接，或稍后重试。");
+                });
+            }
+        }).start();
+    }
+
+    private void downloadUpdate(String url, String name, long size) {
+        File dir = new File(getCacheDir(), "updates");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            showError("下载更新失败", "无法创建更新缓存目录");
+            return;
+        }
+        final File out = new File(dir, "update.apk");
+        final File part = new File(dir, "update.apk.part");
+        updateCancelled = false;
+
+        ProgressBar bar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        TextView tv = new TextView(this);
+        tv.setText("准备下载…");
+        tv.setTextColor(0xFFDDDDDD);
+        tv.setPadding(dp(20), dp(12), dp(20), dp(4));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(10), dp(6), dp(10), 0);
+        box.addView(tv);
+        box.addView(bar);
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("下载更新")
+                .setView(box)
+                .setCancelable(false)
+                .setNegativeButton("取消", (d, w) -> {
+                    updateCancelled = true;
+                    HttpURLConnection c = updateConn;
+                    if (c != null) {
+                        try {
+                            c.disconnect();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                })
+                .create();
+        dlg.show();
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            FileOutputStream fos = null;
+            try {
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                updateConn = conn;
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(30000);
+                conn.setRequestProperty("User-Agent", "llmS-phone");
+                int code = conn.getResponseCode();
+                if (code / 100 != 2) {
+                    throw new IOException("HTTP " + code);
+                }
+                long total = conn.getContentLengthLong();
+                if (total <= 0) {
+                    total = size;
+                }
+                InputStream in = conn.getInputStream();
+                fos = new FileOutputStream(part);
+                byte[] buf = new byte[256 * 1024];
+                long got = 0;
+                long last = 0;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (updateCancelled) {
+                        throw new IOException("已取消");
+                    }
+                    fos.write(buf, 0, n);
+                    got += n;
+                    long now = System.currentTimeMillis();
+                    if (now - last > 300) {
+                        last = now;
+                        final long g = got;
+                        final long t = total;
+                        runOnUiThread(() -> {
+                            if (t > 0) {
+                                bar.setProgress((int) Math.min(100, g * 100 / t));
+                            }
+                            tv.setText("下载中 " + mb(g) + (t > 0 ? " / " + mb(t) : ""));
+                        });
+                    }
+                }
+                fos.close();
+                fos = null;
+                if (!part.renameTo(out)) {
+                    throw new IOException("重命名失败");
+                }
+                runOnUiThread(() -> {
+                    dlg.dismiss();
+                    statusText.setText("更新已下载");
+                    installApk(out);
+                });
+            } catch (Exception e) {
+                part.delete();
+                runOnUiThread(() -> {
+                    dlg.dismiss();
+                    if (updateCancelled) {
+                        statusText.setText("已取消更新下载");
+                    } else {
+                        statusText.setText("下载更新失败");
+                        showError("下载更新失败", e.getMessage());
+                    }
+                });
+            } finally {
+                updateConn = null;
+                if (fos != null) {
+                    try {
+                        fos.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        }).start();
+    }
+
+    private void installApk(File apk) {
+        if (Build.VERSION.SDK_INT >= 26
+                && !getPackageManager().canRequestPackageInstalls()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("需要安装权限")
+                    .setMessage("请允许 llmS-phone 安装未知应用，返回后再次点击「检查更新」即可安装。")
+                    .setPositiveButton("去设置", (d, w) -> {
+                        try {
+                            startActivity(new Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (Exception e) {
+                            showError("打开设置失败", e.getMessage());
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(ApkProvider.uriFor(apk),
+                "application/vnd.android.package-archive");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException e) {
+            showError("安装失败", "系统没有找到安装器：" + e.getMessage());
+        }
+    }
+
+    private String httpGet(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(true);
+        c.setRequestProperty("User-Agent", "llmS-phone");
+        try {
+            int code = c.getResponseCode();
+            if (code / 100 != 2) {
+                throw new IOException("HTTP " + code);
+            }
+            try (BufferedReader r = new BufferedReader(
+                    new InputStreamReader(c.getInputStream(), "UTF-8"))) {
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = r.readLine()) != null) {
+                    sb.append(line);
+                }
+                return sb.toString();
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private void showError(String title, String msg) {
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setMessage(msg == null ? "未知错误" : msg)
+                .setPositiveButton("好", null)
+                .show();
+    }
+
+    private static String truncate(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max) + "…";
+    }
+
+    private static String mb(long n) {
+        if (n <= 0) {
+            return "0 MB";
+        }
+        double gb = n / 1024.0 / 1024.0 / 1024.0;
+        if (gb >= 1.0) {
+            return String.format(java.util.Locale.US, "%.2f GB", gb);
+        }
+        return String.format(java.util.Locale.US, "%.0f MB", n / 1024.0 / 1024.0);
     }
 
     private void toast(String s) {

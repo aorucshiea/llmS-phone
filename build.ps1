@@ -1,7 +1,7 @@
 # llmS-phone 构建脚本：不依赖 Gradle，直接用 Android SDK build-tools 产出签名 APK。
 # 用法：pwsh -File build.ps1
 param(
-    [string]$Version = "0.1.1",
+    [string]$Version = "0.1.2",
     [string]$Sdk = "C:\Android\sdk"
 )
 
