@@ -9,10 +9,15 @@ One APK = a tiny launcher UI + the official llama.cpp Android arm64 binaries. Pi
 ## Status (v0.1.0)
 
 - Pick a `.gguf` via the system file picker (copied into app storage)
+- Auto-discovers models in `Android/data/com.llms.phone/files/models/` (easy `adb push`)
 - Configure context / threads / port
 - Start / stop a local llama-server; live log view
 - Open the built-in chat UI served at `127.0.0.1:<port>`
 - Single server, CPU backend, foreground only
+
+**Verified on a real device**: iQOO Z3 (V2073A, Android 13, arm64) — install, bundled `llama-server` startup, model load, completion inference, and the web chat UI all work.
+
+![llmS-phone](docs/phone_main.png)
 
 Not included yet: plugins, MCP, multi-line routing, workspaces, background service, GPU backends.
 
@@ -48,7 +53,7 @@ Or copy the APK to the phone and open it (allow install from unknown sources).
 
 - Only `arm64-v8a` is packaged.
 - Large models need enough RAM; start with small 4B–8B quantized GGUFs.
-- v0.1.0 has **not** been verified on a physical device yet — the APK is structurally valid and signature-verified, but runtime behavior may vary by device.
+- Chat needs a model with a chat template; a completion-only GGUF (e.g. stories15M) can still be verified via `/completion`.
 - The server stops when the app process is killed. A foreground service is planned.
 
 ## License
@@ -66,10 +71,15 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 ## 当前能力（v0.1.0）
 
 - 系统文件选择器选 `.gguf`（复制进应用目录）
+- 自动发现 `Android/data/com.llms.phone/files/models/` 里的模型（方便 `adb push`）
 - 设置上下文 / 线程 / 端口
 - 启动 / 停止本地 llama-server，实时日志
 - 打开 `127.0.0.1:<端口>` 的内置聊天页面
 - 单服务、CPU 后端、仅前台运行
+
+**已在真机验证**：iQOO Z3（V2073A，Android 13，arm64）——安装、内置 `llama-server` 启动、模型加载、补全推理、网页聊天界面均正常。
+
+![llmS-phone](docs/phone_main.png)
 
 暂未包含：插件、MCP、多线路、工作区、后台服务、GPU 后端。
 
@@ -105,7 +115,7 @@ adb install -r build/llmS-phone-0.1.0-arm64.apk
 
 - 仅打包 `arm64-v8a`
 - 大模型需要足够内存，建议先用 4B–8B 的量化 GGUF
-- v0.1.0 **尚未在真机验证**：APK 结构合法、签名通过，但运行表现可能因设备而异
+- 聊天需要模型自带 chat template；只有补全能力的 GGUF（如 stories15M）可用 `/completion` 验证
 - 应用进程被系统杀掉后服务停止；前台服务在计划中
 
 ## 许可

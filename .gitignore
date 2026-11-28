@@ -1,5 +1,6 @@
 # llama.cpp Android binaries are downloaded at build time
 /vendor/
 /build/
+/test-assets/
 *.apk
 *.keystore
