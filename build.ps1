@@ -1,7 +1,7 @@
 # llmS-phone 构建脚本：不依赖 Gradle，直接用 Android SDK build-tools 产出签名 APK。
 # 用法：pwsh -File build.ps1
 param(
-    [string]$Version = "0.1.0",
+    [string]$Version = "0.1.1",
     [string]$Sdk = "C:\Android\sdk"
 )
 
@@ -54,6 +54,19 @@ Get-ChildItem $vendor -Filter "lib*.so" | ForEach-Object {
     Copy-Item $_.FullName (Join-Path $jni $_.Name)
 }
 
+# 可选：NDK 编出来的 x86_64 版（用于模拟器测试）
+$x86 = Join-Path $root "vendor\x86_64"
+$hasX86 = Test-Path (Join-Path $x86 "llama-server")
+if ($hasX86) {
+    $jniX = Join-Path $build "jniLibs\x86_64"
+    New-Item -ItemType Directory -Force $jniX | Out-Null
+    Copy-Item (Join-Path $x86 "llama-server") (Join-Path $jniX "libllama-server.so")
+    Get-ChildItem $x86 -Filter "lib*.so" | ForEach-Object {
+        Copy-Item $_.FullName (Join-Path $jniX $_.Name)
+    }
+    Write-Host "==> x86_64 libs: $((Get-ChildItem $jniX).Count)"
+}
+
 Write-Host "==> 打包 classes.dex 与 native 库"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $baseApk = Join-Path $build "base.apk"
@@ -68,8 +81,13 @@ try {
         try { $in.CopyTo($out) } finally { $in.Dispose(); $out.Dispose() }
     }
     Add-ZipEntry $zip (Join-Path $dex "classes.dex") "classes.dex"
-    Get-ChildItem $jni -Filter *.so | ForEach-Object {
-        Add-ZipEntry $zip $_.FullName "lib/arm64-v8a/$($_.Name)"
+    foreach ($abi in @("arm64-v8a", "x86_64")) {
+        $d = Join-Path $build "jniLibs\$abi"
+        if (Test-Path $d) {
+            Get-ChildItem $d -Filter *.so | ForEach-Object {
+                Add-ZipEntry $zip $_.FullName "lib/$abi/$($_.Name)"
+            }
+        }
     }
 } finally {
     $zip.Dispose()
@@ -81,14 +99,16 @@ $aligned = Join-Path $build "aligned.apk"
 if ($LASTEXITCODE -ne 0) { throw "zipalign 失败" }
 
 Write-Host "==> 签名"
-$ks = Join-Path $build "debug.keystore"
+$ksDir = Join-Path $root "keystore"
+New-Item -ItemType Directory -Force $ksDir | Out-Null
+$ks = Join-Path $ksDir "debug.keystore"
 if (-not (Test-Path $ks)) {
     & keytool -genkeypair -keystore $ks -alias llms -keyalg RSA -keysize 2048 `
         -validity 10000 -storepass android -keypass android `
         -dname "CN=llmS-phone,O=llmS,C=CN"
     if ($LASTEXITCODE -ne 0) { throw "keytool 失败" }
 }
-$outApk = Join-Path $build "llmS-phone-$Version-arm64.apk"
+$outApk = Join-Path $build "llmS-phone-$Version-universal.apk"
 & (Join-Path $bt "apksigner.bat") sign `
     --ks $ks --ks-pass pass:android --key-pass pass:android `
     --out $outApk $aligned

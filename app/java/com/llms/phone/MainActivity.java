@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.text.InputType;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -35,6 +36,7 @@ import java.util.Map;
  */
 public class MainActivity extends Activity {
     private static final int REQ_PICK = 42;
+    private static final int REQ_DL = 43;
     private static final String PREFS = "llms";
     private static Process server;
     private static final StringBuilder LOG = new StringBuilder();
@@ -47,14 +49,20 @@ public class MainActivity extends Activity {
     private TextView logView;
     private ScrollView logScroll;
     private File modelFile;
+    private String dlBase;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Log.i("llmS", "onCreate");
         buildUi();
+        dlBase = getIntent().getStringExtra("dl_base");
         restore();
         discoverModels();
         refreshModel();
+        if (getIntent().getBooleanExtra("open_download", false)) {
+            openDownloader();
+        }
         if (server != null) {
             statusText.setText("服务已在运行");
         }
@@ -93,12 +101,19 @@ public class MainActivity extends Activity {
         modelText.setPadding(0, 0, 0, dp(8));
         root.addView(modelText);
 
+        LinearLayout pickRow = new LinearLayout(this);
+        pickRow.setOrientation(LinearLayout.HORIZONTAL);
         Button pick = new Button(this);
-        pick.setText("选择模型（GGUF）");
+        pick.setText("选择本地模型");
         pick.setAllCaps(false);
         pick.setOnClickListener(v -> pickModel());
-        root.addView(pick, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        pickRow.addView(pick, weight());
+        Button download = new Button(this);
+        download.setText("下载模型");
+        download.setAllCaps(false);
+        download.setOnClickListener(v -> openDownloader());
+        pickRow.addView(download, weight());
+        root.addView(pickRow);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -192,28 +207,51 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 自动发现 Android/data/<包名>/files/models 下的 GGUF（adb push 可直接用）。 */
+    /** 自动发现模型：优先应用内部目录，其次外部目录（adb push 用）。 */
     private void discoverModels() {
         if (modelFile != null && modelFile.isFile()) {
             return;
         }
-        File ext = getExternalFilesDir(null);
-        if (ext == null) {
-            return;
-        }
-        File dir = new File(ext, "models");
-        File[] fs = dir.listFiles();
-        if (fs == null) {
-            return;
-        }
-        for (File f : fs) {
-            if (f.isFile() && f.getName().toLowerCase().endsWith(".gguf")) {
-                modelFile = f;
-                save();
-                append("自动发现模型：" + f.getAbsolutePath());
-                break;
+        File chosen = newestGguf(new File(getFilesDir(), "models"));
+        if (chosen == null) {
+            File ext = getExternalFilesDir(null);
+            if (ext == null) {
+                Log.w("llmS", "discoverModels: getExternalFilesDir(null) == null");
+            } else {
+                chosen = newestGguf(new File(ext, "models"));
             }
         }
+        if (chosen != null) {
+            modelFile = chosen;
+            save();
+            append("自动发现模型：" + chosen.getAbsolutePath());
+        }
+    }
+
+    private File newestGguf(File dir) {
+        File[] fs = dir.listFiles();
+        Log.i("llmS", "scan " + dir + " exists=" + dir.isDirectory()
+                + " files=" + (fs == null ? -1 : fs.length));
+        if (fs == null) {
+            return null;
+        }
+        File best = null;
+        for (File f : fs) {
+            if (f.isFile() && f.getName().toLowerCase().endsWith(".gguf")) {
+                if (best == null || f.lastModified() > best.lastModified()) {
+                    best = f;
+                }
+            }
+        }
+        return best;
+    }
+
+    private void openDownloader() {
+        Intent i = new Intent(this, DownloadActivity.class);
+        if (dlBase != null && !dlBase.isEmpty()) {
+            i.putExtra("base", dlBase);
+        }
+        startActivityForResult(i, REQ_DL);
     }
 
     private void save() {
@@ -242,8 +280,31 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (modelFile == null || !modelFile.isFile()) {
+            modelFile = null;
+            discoverModels();
+            refreshModel();
+        }
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_DL && resultCode == RESULT_OK && data != null) {
+            String path = data.getStringExtra("model");
+            if (path != null && !path.isEmpty()) {
+                File f = new File(path);
+                if (f.isFile()) {
+                    modelFile = f;
+                    save();
+                    refreshModel();
+                    toast("已选择下载的模型");
+                }
+            }
+            return;
+        }
         if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null) {
             return;
         }
