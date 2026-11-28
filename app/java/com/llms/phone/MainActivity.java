@@ -53,6 +53,11 @@ public class MainActivity extends Activity {
     private static Process server;
     private static final StringBuilder LOG = new StringBuilder();
 
+    /** 聊天页用来判断服务是否在运行（同一进程）。 */
+    public static boolean serverRunning() {
+        return server != null;
+    }
+
     private EditText ctxInput;
     private EditText threadsInput;
     private EditText portInput;

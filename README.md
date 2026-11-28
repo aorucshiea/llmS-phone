@@ -6,8 +6,9 @@ A minimal **Android** companion for [llmS](https://github.com/aorucshiea/llmS): 
 
 One APK = a tiny launcher UI + the official llama.cpp Android arm64 binaries. Pick a GGUF, start a local `llama-server`, and chat through its built-in web UI.
 
-## Status (v0.1.2)
+## Status (v0.1.3)
 
+- **Chat is the launch screen**; the "设置" button opens the control page (model / server / logs / updates)
 - Pick a `.gguf` via the system file picker (copied into app storage)
 - Auto-discovers models in the app's internal `models/` directory
 - **Model download**: search Hugging Face (or the hf-mirror mirror), inspect GGUF files and download with progress — LM Studio style
@@ -44,7 +45,7 @@ Requirements: JDK 11+, Android SDK (build-tools 35, platform android-36). Gradle
 pwsh -File build.ps1
 ```
 
-Output: `build/llmS-phone-0.1.2-universal.apk` (signed with a local debug keystore).
+Output: `build/llmS-phone-0.1.3-universal.apk` (signed with a local debug keystore).
 
 ### Optional: x86_64 for emulators
 
@@ -64,7 +65,7 @@ Copy the result to `vendor/x86_64/llama-server` (strip it to shrink), then rerun
 ## Install
 
 ```text
-adb install -r build/llmS-phone-0.1.2-universal.apk
+adb install -r build/llmS-phone-0.1.3-universal.apk
 ```
 
 Or copy the APK to the phone and open it (allow install from unknown sources).
@@ -90,8 +91,9 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 
 一个 APK = 一个简单的启动界面 + llama.cpp 官方 Android arm64 预编译产物。选一个 GGUF，启动本地 `llama-server`，用它的内置网页聊天。
 
-## 当前能力（v0.1.2）
+## 当前能力（v0.1.3）
 
+- **聊天作为初始页**；右上角「设置」进入控制页（模型 / 服务 / 日志 / 更新）
 - 系统文件选择器选 `.gguf`（复制进应用目录）
 - 自动发现应用内部 `models/` 目录里的模型
 - **模型下载**：搜索 Hugging Face（或 hf-mirror 镜像）、查看仓库里的 GGUF、带进度下载，类似 LM Studio
@@ -128,7 +130,7 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 pwsh -File build.ps1
 ```
 
-产物：`build/llmS-phone-0.1.2-universal.apk`（使用本地 debug keystore 签名）。
+产物：`build/llmS-phone-0.1.3-universal.apk`（使用本地 debug keystore 签名）。
 
 ### 可选：给模拟器编 x86_64
 
@@ -148,7 +150,7 @@ cmake --build vendor/build-x86_64 --target llama-server -j 24
 ## 安装
 
 ```text
-adb install -r build/llmS-phone-0.1.2-universal.apk
+adb install -r build/llmS-phone-0.1.3-universal.apk
 ```
 
 或把 APK 传到手机直接打开安装（允许未知来源）。
