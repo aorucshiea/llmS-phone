@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hello</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #0f0f10; color: #ededef;
+    font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans SC", sans-serif;
+    padding: 24px 20px 40px;
+  }
+  .badge {
+    display: inline-block; font-size: 11px; color: #9fd0ff; background: #16202e;
+    border: 1px solid #22344a; border-radius: 999px; padding: 3px 9px; margin-bottom: 14px;
+  }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  p.sub { color: #8b8b90; font-size: 13px; margin: 0 0 22px; line-height: 1.6; }
+  .card {
+    background: #161617; border: 1px solid #2a2a2d; border-radius: 14px;
+    padding: 16px; margin-bottom: 14px;
+  }
+  .card h2 { font-size: 13px; color: #8b8b90; font-weight: 500; margin: 0 0 12px; }
+  .row { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; }
+  .row span:first-child { color: #8b8b90; }
+  .row span:last-child { color: #ededef; }
+  button {
+    width: 100%; height: 44px; border-radius: 10px; border: 1px solid #2a2a2d;
+    background: #1d1d1f; color: #ededef; font-size: 14px; cursor: pointer;
+  }
+  button:active { background: #262629; }
+  .count { font-size: 40px; font-weight: 700; margin: 6px 0 14px; }
+  .note { color: #6e6e73; font-size: 11px; line-height: 1.7; margin-top: 10px; }
+</style>
+</head>
+<body>
+  <div class="badge" id="badge">UI plugin</div>
+  <h1 id="title">Hello</h1>
+  <p class="sub" id="sub">A real UI plugin: <code>plugin.json</code> + <code>ui/index.html</code>, shared by desktop and phone.</p>
+
+  <div class="card">
+    <h2 id="host">Host info</h2>
+    <div class="row"><span id="lbl-model">Model</span><span id="model">—</span></div>
+    <div class="row"><span id="lbl-service">Service</span><span id="service">—</span></div>
+    <div class="row"><span id="lbl-port">Port</span><span id="port">—</span></div>
+  </div>
+
+  <div class="card">
+    <h2 id="own">Plugin interaction</h2>
+    <div class="count" id="count">0</div>
+    <button id="inc">Tap +1</button>
+    <div class="note" id="note">This page comes from the plugin folder, not from the APK chat page.</div>
+  </div>
+
+<script>
+  var n = 0;
+  document.getElementById('inc').onclick = function () {
+    n++;
+    document.getElementById('count').textContent = n;
+  };
+  function host() {
+    try { return JSON.parse(window.LLMSHost ? LLMSHost.info() : '{}'); } catch (e) { return {}; }
+  }
+  var h = host();
+  var zh = (h.lang || 'zh') === 'zh';
+  var D = zh ? {
+    badge: '界面插件', title: 'Hello', sub: '这是一个真正的界面插件：plugin.json + ui/index.html，桌面和手机共用同一份清单。',
+    host: '宿主信息', model: '模型', service: '服务', port: '端口',
+    own: '插件自己的交互', inc: '点我 +1', note: '这个页面由插件目录提供，不在 APK 的聊天页面里。',
+    running: '运行中', stopped: '未启动'
+  } : {
+    badge: 'UI plugin', title: 'Hello', sub: 'A real UI plugin: plugin.json + ui/index.html, shared by desktop and phone.',
+    host: 'Host info', model: 'Model', service: 'Service', port: 'Port',
+    own: 'Plugin interaction', inc: 'Tap +1', note: 'This page comes from the plugin folder, not from the APK chat page.',
+    running: 'Running', stopped: 'Stopped'
+  };
+  ['badge', 'title', 'sub', 'host', 'own', 'inc', 'note'].forEach(function (k) {
+    var el = document.getElementById(k);
+    if (el) el.textContent = D[k];
+  });
+  document.getElementById('lbl-model').textContent = D.model;
+  document.getElementById('lbl-service').textContent = D.service;
+  document.getElementById('lbl-port').textContent = D.port;
+  document.documentElement.lang = zh ? 'zh-CN' : 'en';
+  document.title = D.title;
+  document.getElementById('model').textContent = h.model || '—';
+  document.getElementById('service').textContent = h.running ? D.running : D.stopped;
+  document.getElementById('port').textContent = h.port || '—';
+</script>
+</body>
+</html>

@@ -1,25 +1,29 @@
 package com.llms.phone;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
-import android.util.TypedValue;
-import android.view.Gravity;
-import android.view.View;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -30,35 +34,81 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 初始页：官方 llama.cpp WebUI（llama-server 自带的聊天界面）。
- * 左上角抽屉是「模型列表」（像桌面版侧栏，不是会话列表），点加载直接启动服务；
- * 底部设置进入参数/日志/更新页。打开 App 不再有空白占位页。
+ * 初始页：llama.cpp 官方 Llama Chat（WebUI）。
+ * 视觉层全部复用官方组件（侧栏会话行结构 / class），核心仍是 llmS-phone 自己的
+ * 模型目录、进程式加载、下载与更新；不引入第二套侧栏。
  */
 public class ChatActivity extends Activity {
-    private FrameLayout root;
     private WebView web;
-    private TextView status;
-    private LinearLayout drawer;
-    private LinearLayout modelList;
-    private View scrim;
-    private int drawerWidth;
     private int port = 8081;
     private String loadedUrl;
     private volatile boolean starting = false;
+    private boolean webReady = false;
+    private boolean startAttempted = false;
+    private boolean pageLoaded = false;
+    private int pageRetries = 0;
+    private final Handler ui = new Handler(Looper.getMainLooper());
     private int startToken = 0;
+    /** 自动化任务轮询：应用在前台且服务运行时每 30 秒检查一次 */
+    private final Runnable schedTick = new Runnable() {
+        @Override
+        public void run() {
+            try {
+                ScheduleRunner.tick(ChatActivity.this);
+            } catch (Exception e) {
+                MainActivity.addLog("[自动化] " + e);
+            }
+            ui.postDelayed(this, 30_000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(0xFF0E1116);
-        getWindow().setNavigationBarColor(0xFF0E1116);
+        getWindow().setStatusBarColor(0xFF0F0F10);
+        getWindow().setNavigationBarColor(0xFF0F0F10);
         buildUi();
-        autoStart();
+        PluginManager.ensureSample(this);
+        // 进程还在、服务还在运行时不要重复拉起第二个 llama-server（会抢端口导致黑屏）
+        if (MainActivity.serverRunning()) {
+            port = MainActivity.serverPort > 0
+                    ? MainActivity.serverPort
+                    : parseInt(getSharedPreferences("llms", MODE_PRIVATE)
+                            .getString("port", "8081"), 8081);
+        } else {
+            autoStart();
+        }
+        // 支持 am start --es page automation 直接落到某个页面（也方便外部调用）
+        String page = getIntent() == null ? null : getIntent().getStringExtra("page");
+        if (page != null && !page.isEmpty()) {
+            getIntent().removeExtra("page");
+            ui.postDelayed(() -> openPageKey(page), 400);
+        }
     }
 
-    private int dp(int v) {
-        return (int) TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    /** 按内核页面注册表打开页面。 */
+    private void openPageKey(String key) {
+        Kernel.Page page = Kernel.get(this).page(key);
+        if (page == null) {
+            return;
+        }
+        if (page.activity != null) {
+            startActivity(new Intent(this, page.activity));
+            return;
+        }
+        if (page.pluginId != null) {
+            Intent i = new Intent(this, PluginUiActivity.class);
+            i.putExtra("plugin_id", page.pluginId);
+            startActivity(i);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(page.title)
+                .setMessage(I18n.t(this,
+                        "手机端暂未接入" + page.title + "。桌面版已支持。",
+                        page.title + " is not available on phone yet. The desktop app supports it."))
+                .setPositiveButton(I18n.t(this, "知道了", "OK"), null)
+                .show();
     }
 
     private static int parseInt(String s, int def) {
@@ -69,260 +119,51 @@ public class ChatActivity extends Activity {
         }
     }
 
-    private GradientDrawable round(int color, int stroke, int radiusDp) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        if (stroke != 0) {
-            d.setStroke(dp(1), stroke);
-        }
-        d.setCornerRadius(dp(radiusDp));
-        return d;
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
     }
 
-    private TextView textButton(String label, int color, int bg, int stroke, int radiusDp) {
-        TextView v = new TextView(this);
-        v.setText(label);
-        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        v.setTextColor(color);
-        v.setGravity(Gravity.CENTER);
-        v.setPadding(dp(14), dp(6), dp(14), dp(6));
-        v.setBackground(round(bg, stroke, radiusDp));
-        return v;
+    private void openSettings() {
+        startActivity(new Intent(this, MainActivity.class));
     }
 
     private void buildUi() {
-        root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF0E1116);
-
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(6), dp(7), dp(10), dp(7));
-        bar.setBackgroundColor(0xFF0E1116);
-
-        TextView menu = new TextView(this);
-        menu.setText("☰");
-        menu.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
-        menu.setTextColor(0xFFC9D1E3);
-        menu.setGravity(Gravity.CENTER);
-        menu.setOnClickListener(v -> openDrawer());
-        bar.addView(menu, new LinearLayout.LayoutParams(dp(42), dp(38)));
-
-        TextView title = new TextView(this);
-        title.setText("llmS-phone");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        title.setTextColor(0xFFF2F2F2);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        bar.addView(title);
-
-        status = new TextView(this);
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        status.setTextColor(0xFF7E879B);
-        status.setPadding(dp(10), 0, dp(8), 0);
-        status.setSingleLine(true);
-        bar.addView(status, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView settings = textButton("设置", 0xFFC9D1E3, 0xFF161A22, 0xFF262C3A, 16);
-        settings.setOnClickListener(v ->
-                startActivity(new Intent(this, MainActivity.class)));
-        bar.addView(settings);
-        content.addView(bar);
-
         web = new WebView(this);
-        web.setBackgroundColor(0xFF0E1116);
+        web.setBackgroundColor(0xFF0F0F10);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        web.setWebViewClient(new WebViewClient());
-        content.addView(web, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        root.addView(content, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        web.addJavascriptInterface(new Bridge(), "LLMS");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                webReady = false;
+                pageLoaded = false;
+            }
 
-        drawerWidth = (int) (getResources().getDisplayMetrics().widthPixels * 0.84f);
-
-        scrim = new View(this);
-        scrim.setBackgroundColor(0x99000000);
-        scrim.setOnClickListener(v -> closeDrawer());
-        scrim.setVisibility(View.GONE);
-        root.addView(scrim, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        drawer = new LinearLayout(this);
-        drawer.setOrientation(LinearLayout.VERTICAL);
-        drawer.setBackgroundColor(0xFF10141B);
-        drawer.setTranslationX(-drawerWidth);
-        drawer.setVisibility(View.GONE);
-
-        TextView ws = new TextView(this);
-        ws.setText("工作区 · 全部");
-        ws.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        ws.setTextColor(0xFF77777F);
-        ws.setPadding(dp(18), dp(16), dp(16), dp(2));
-        drawer.addView(ws);
-
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(18), 0, dp(10), dp(8));
-        TextView mt = new TextView(this);
-        mt.setText("模型");
-        mt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        mt.setTextColor(0xFFDADADA);
-        head.addView(mt, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView close = new TextView(this);
-        close.setText("×");
-        close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        close.setTextColor(0xFFB9B9C0);
-        close.setGravity(Gravity.CENTER);
-        close.setOnClickListener(v -> closeDrawer());
-        head.addView(close, new LinearLayout.LayoutParams(dp(38), dp(34)));
-        drawer.addView(head);
-
-        modelList = new LinearLayout(this);
-        modelList.setOrientation(LinearLayout.VERTICAL);
-        modelList.setPadding(dp(10), 0, dp(10), dp(8));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(modelList);
-        drawer.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        TextView set = new TextView(this);
-        set.setText("⚙  设置");
-        set.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        set.setTextColor(0xFFD5DBE8);
-        set.setGravity(Gravity.CENTER);
-        set.setBackground(round(0xFF171C26, 0xFF262C3A, 12));
-        set.setOnClickListener(v -> {
-            closeDrawer();
-            startActivity(new Intent(this, MainActivity.class));
-        });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-        slp.setMargins(dp(12), dp(6), dp(12), dp(12));
-        drawer.addView(set, slp);
-
-        root.addView(drawer, new FrameLayout.LayoutParams(
-                drawerWidth, ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(root);
-    }
-
-    private void openDrawer() {
-        fillModels();
-        scrim.setVisibility(View.VISIBLE);
-        drawer.setVisibility(View.VISIBLE);
-        drawer.animate().translationX(0).setDuration(180).start();
-    }
-
-    private void closeDrawer() {
-        drawer.animate().translationX(-drawerWidth).setDuration(160)
-                .withEndAction(() -> drawer.setVisibility(View.GONE)).start();
-        scrim.setVisibility(View.GONE);
-    }
-
-    private void fillModels() {
-        modelList.removeAllViews();
-        List<File> models = new ArrayList<>();
-        File dir = new File(getFilesDir(), "models");
-        File[] fs = dir.listFiles();
-        if (fs != null) {
-            for (File f : fs) {
-                if (f.isFile() && f.getName().toLowerCase().endsWith(".gguf")) {
-                    models.add(f);
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                webReady = url != null && url.contains("127.0.0.1");
+                if (webReady) {
+                    pageLoaded = true;
+                    pageRetries = 0;
+                    injectSidebar();
                 }
             }
-        }
-        models.sort((a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-        if (models.isEmpty()) {
-            TextView hint = new TextView(this);
-            hint.setText("还没有模型。打开「设置」选择本地 GGUF，或用「下载模型」在线获取。");
-            hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            hint.setTextColor(0xFF8E8E98);
-            hint.setPadding(dp(10), dp(14), dp(10), dp(14));
-            modelList.addView(hint);
-            return;
-        }
-        SharedPreferences sp = getSharedPreferences("llms", MODE_PRIVATE);
-        String current = sp.getString("model", "");
-        for (File f : models) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(10), dp(10));
-            row.setBackground(round(0xFF1A1F29, 0xFF232A38, 12));
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.setMargins(0, 0, 0, dp(7));
 
-            LinearLayout left = new LinearLayout(this);
-            left.setOrientation(LinearLayout.VERTICAL);
-            TextView name = new TextView(this);
-            String n = f.getName();
-            name.setText(baseName(f));
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            name.setTextColor(f.getAbsolutePath().equals(current)
-                    ? 0xFF8AB4F8 : 0xFFEDEDED);
-            name.setSingleLine(true);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            left.addView(name);
-            TextView meta = new TextView(this);
-            String q = quantOf(n);
-            meta.setText(sizeText(f.length())
-                    + (q.equals("GGUF") ? " · GGUF" : " · " + q + " · GGUF"));
-            meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-            meta.setTextColor(0xFF8E8E98);
-            left.addView(meta);
-            row.addView(left, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            boolean loaded = f.getAbsolutePath().equals(current)
-                    && MainActivity.serverRunning();
-            TextView load = loaded
-                    ? textButton("已加载", 0xFF8A92A6, 0xFF1A1F29, 0xFF2A3142, 10)
-                    : textButton("加载", 0xFF8AB4F8, 0xFF1B2740, 0xFF2E4270, 10);
-            load.setOnClickListener(v -> selectModel(f));
-            row.addView(load);
-            modelList.addView(row, rlp);
-        }
-    }
-
-    private static String baseName(File f) {
-        String n = f.getName();
-        return n.toLowerCase().endsWith(".gguf") ? n.substring(0, n.length() - 5) : n;
-    }
-
-    private static String quantOf(String name) {
-        Matcher m = Pattern.compile("(?i)(iq\\d[a-z0-9_]*|q\\d[a-z0-9_]*|bf16|f16|f32)")
-                .matcher(name);
-        return m.find() ? m.group(1).toUpperCase() : "GGUF";
-    }
-
-    private static String sizeText(long n) {
-        double mb = n / 1024.0 / 1024.0;
-        if (mb >= 1024) {
-            return String.format(java.util.Locale.US, "%.1f GB", mb / 1024.0);
-        }
-        return String.format(java.util.Locale.US, "%.0f MB", mb);
-    }
-
-    private void selectModel(File f) {
-        getSharedPreferences("llms", MODE_PRIVATE).edit()
-                .putString("model", f.getAbsolutePath()).apply();
-        closeDrawer();
-        loadedUrl = null;
-        starting = false;
-        MainActivity.stopServerNow();
-        if (web != null) {
-            web.loadUrl("about:blank");
-        }
-        startServer(f);
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request,
+                                        WebResourceError error) {
+                if (request != null && request.isForMainFrame()) {
+                    MainActivity.addLog("[页面加载失败] " + error.getDescription());
+                    loadedUrl = null;
+                    retryPageLoad();
+                }
+            }
+        });
+        setContentView(web);
     }
 
     private void autoStart() {
@@ -345,23 +186,34 @@ public class ChatActivity extends Activity {
             m = newest;
         }
         if (m == null) {
-            status.setText("没有模型");
-            openDrawer();
+            startActivity(new Intent(this, MainActivity.class));
+            finish();
             return;
         }
         startServer(m);
     }
 
     private void startServer(File model) {
+        if (MainActivity.serverRunning()) {
+            port = MainActivity.serverPort > 0 ? MainActivity.serverPort : port;
+            return;
+        }
         final int token = ++startToken;
+        startAttempted = true;
+        getSharedPreferences("llms", MODE_PRIVATE).edit()
+                .putString("model", model.getAbsolutePath()).apply();
         SharedPreferences sp = getSharedPreferences("llms", MODE_PRIVATE);
         port = parseInt(sp.getString("port", "8081"), 8081);
         int ctx = parseInt(sp.getString("ctx", "4096"), 4096);
         int threads = parseInt(sp.getString("threads", "0"), 0);
+        boolean autoThreads = threads <= 0;
+        if (autoThreads) threads = DeviceProfile.recommendedThreads();
+        boolean gpu = sp.getBoolean("gpu", true) && DeviceProfile.supportsVulkan12(this);
 
         File bin = new File(getApplicationInfo().nativeLibraryDir, "libllama-server.so");
         if (!bin.isFile()) {
-            status.setText("APK 缺少 llama-server");
+            toast(I18n.t(this, "APK 缺少 llama-server", "APK is missing llama-server"));
+            openSettings();
             return;
         }
         List<String> cmd = new ArrayList<>();
@@ -375,13 +227,25 @@ public class ChatActivity extends Activity {
         cmd.add("-c");
         cmd.add(String.valueOf(ctx));
         cmd.add("--jinja");
-        if (threads > 0) {
-            cmd.add("-t");
-            cmd.add(String.valueOf(threads));
+        // Vulkan 1.2+ 才启用 GPU 卸载；其余设备走 CPU
+        cmd.add("-ngl");
+        cmd.add(gpu ? "99" : "0");
+        // 0 = 自动：用大核数量，并尝试把线程绑到大核（Android 上 sched_setaffinity 可用）
+        cmd.add("-t");
+        cmd.add(String.valueOf(threads));
+        if (autoThreads) {
+            String range = DeviceProfile.bigCoreRange();
+            String mask = range == null ? DeviceProfile.bigCoreMaskHex() : null;
+            if (range != null) {
+                cmd.add("--cpu-range");
+                cmd.add(range);
+            } else if (mask != null) {
+                cmd.add("-C");
+                cmd.add(mask);
+            }
         }
         MainActivity.addLog("启动：" + String.join(" ", cmd));
         starting = true;
-        status.setText("正在启动服务…");
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
@@ -409,17 +273,13 @@ public class ChatActivity extends Activity {
                 } catch (Exception ignored) {
                 }
                 MainActivity.releaseServer(p);
-                runOnUiThread(() -> {
-                    if (token == startToken && !starting) {
-                        status.setText("服务已停止");
-                    }
-                });
             }).start();
             pollHealth(token);
         } catch (Exception e) {
             starting = false;
             MainActivity.addLog("[错误] " + e);
-            status.setText("启动失败：" + e.getMessage());
+            toast(I18n.t(this, "启动失败：", "Failed to start: ") + e.getMessage());
+            openSettings();
         }
     }
 
@@ -430,7 +290,8 @@ public class ChatActivity extends Activity {
                     return;
                 }
                 if (!MainActivity.serverRunning()) {
-                    failStart(token, "服务进程已退出");
+                    failStart(token, I18n.t(this,
+                            "服务进程已退出", "Server process exited"));
                     return;
                 }
                 try {
@@ -458,7 +319,7 @@ public class ChatActivity extends Activity {
                     return;
                 }
             }
-            failStart(token, "启动超时");
+            failStart(token, I18n.t(this, "启动超时", "Start timed out"));
         }).start();
     }
 
@@ -468,27 +329,243 @@ public class ChatActivity extends Activity {
                 return;
             }
             starting = false;
-            status.setText("启动失败：" + why);
-            openDrawer();
+            toast(I18n.t(this, "启动失败：", "Failed to start: ") + why);
+            openSettings();
         });
     }
 
     private void loadChat() {
         if (!MainActivity.serverRunning()) {
-            status.setText("服务未启动");
             return;
         }
-        status.setText("服务运行中 · :" + port);
         String url = "http://127.0.0.1:" + port + "/";
         if (!url.equals(loadedUrl)) {
-            web.loadUrl(url);
             loadedUrl = url;
+            web.loadUrl(url);
+            ui.postDelayed(() -> {
+                if (!pageLoaded && url.equals(loadedUrl)) {
+                    loadedUrl = null;
+                    retryPageLoad();
+                }
+            }, 5000);
+        }
+    }
+
+    /** 切换模型时旧服务退出、新服务未就绪会让首次加载失败，这里自动重试。 */
+    private void retryPageLoad() {
+        if (pageRetries >= 60) {
+            toast(I18n.t(this,
+                    "页面加载失败，请到设置里检查服务",
+                    "Page failed to load. Check the service in Settings."));
+            return;
+        }
+        pageRetries++;
+        ui.postDelayed(() -> {
+            if (!pageLoaded && MainActivity.serverRunning()) {
+                loadedUrl = null;
+                loadChat();
+            }
+        }, 1200);
+    }
+
+    private void selectModel(File f) {
+        getSharedPreferences("llms", MODE_PRIVATE).edit()
+                .putString("model", f.getAbsolutePath()).apply();
+        restartServer(f);
+    }
+
+    /** 先停旧服务并等端口释放，再启动新模型，避免抢端口。 */
+    private void restartServer(final File model) {
+        final int token = ++startToken;
+        starting = false;
+        loadedUrl = null;
+        MainActivity.stopServerNow();
+        if (web != null) {
+            web.loadUrl("about:blank");
+        }
+        new Thread(() -> {
+            for (int i = 0; i < 60; i++) {
+                if (token != startToken) {
+                    return;
+                }
+                if (!portListening(port)) {
+                    break;
+                }
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+            runOnUiThread(() -> {
+                if (token == startToken) {
+                    startServer(model);
+                }
+            });
+        }).start();
+    }
+
+    private boolean portListening(int p) {
+        java.net.Socket s = new java.net.Socket();
+        try {
+            s.connect(new java.net.InetSocketAddress("127.0.0.1", p), 250);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /** 官方侧栏通过这个桥读取模型列表、切换模型。 */
+    public class Bridge {
+        @JavascriptInterface
+        public String models() {
+            return modelsJson();
+        }
+
+        @JavascriptInterface
+        public String current() {
+            if (!MainActivity.serverRunning()) {
+                return "";
+            }
+            return getSharedPreferences("llms", MODE_PRIVATE).getString("model", "");
+        }
+
+        @JavascriptInterface
+        public String plugins() {
+            return PluginManager.navJson(ChatActivity.this);
+        }
+
+        /** 侧栏页面全部来自内核的页面注册表（内置页面插件 + 外部 UI 插件）。 */
+        @JavascriptInterface
+        public String pages() {
+            return Kernel.get(ChatActivity.this).pagesJson();
+        }
+
+        /** 当前工作区 id，空 = 全部会话。 */
+        @JavascriptInterface
+        public String workspace() {
+            return WorkspaceStore.current(ChatActivity.this);
+        }
+
+        /** 当前界面语言：zh / en。 */
+        @JavascriptInterface
+        public String lang() {
+            return I18n.lang(ChatActivity.this);
+        }
+
+        @JavascriptInterface
+        public void loadModel(String path) {
+            File dir = new File(getFilesDir(), "models");
+            File f = new File(path);
+            try {
+                if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath() + File.separator)) {
+                    return;
+                }
+            } catch (IOException e) {
+                return;
+            }
+            if (!f.isFile()) {
+                return;
+            }
+            String cur = getSharedPreferences("llms", MODE_PRIVATE).getString("model", "");
+            if (f.getAbsolutePath().equals(cur) && MainActivity.serverRunning()) {
+                return;
+            }
+            runOnUiThread(() -> selectModel(f));
+        }
+
+        @JavascriptInterface
+        public void openSettings() {
+            runOnUiThread(() -> ChatActivity.this.openSettings());
+        }
+
+        @JavascriptInterface
+        public void openPage(String key) {
+            runOnUiThread(() -> openPageKey(key));
+        }
+    }
+
+    private String modelsJson() {
+        JSONArray arr = new JSONArray();
+        File dir = new File(getFilesDir(), "models");
+        File[] fs = dir.listFiles();
+        List<File> models = new ArrayList<>();
+        if (fs != null) {
+            for (File f : fs) {
+                if (f.isFile() && f.getName().toLowerCase().endsWith(".gguf")) {
+                    models.add(f);
+                }
+            }
+        }
+        models.sort((a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        for (File f : models) {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("name", baseName(f));
+                o.put("path", f.getAbsolutePath());
+                String q = quantOf(f.getName());
+                o.put("meta", sizeText(f.length())
+                        + (q.equals("GGUF") ? " · GGUF" : " · " + q + " · GGUF"));
+            } catch (Exception ignored) {
+            }
+            arr.put(o);
+        }
+        return arr.toString();
+    }
+
+    private static String baseName(File f) {
+        String n = f.getName();
+        return n.toLowerCase().endsWith(".gguf") ? n.substring(0, n.length() - 5) : n;
+    }
+
+    private static String quantOf(String name) {
+        Matcher m = Pattern.compile("(?i)(iq\\d[a-z0-9_]*|q\\d[a-z0-9_]*|bf16|f16|f32)")
+                .matcher(name);
+        return m.find() ? m.group(1).toUpperCase() : "GGUF";
+    }
+
+    private static String sizeText(long n) {
+        double mb = n / 1024.0 / 1024.0;
+        if (mb >= 1024) {
+            return String.format(java.util.Locale.US, "%.1f GB", mb / 1024.0);
+        }
+        return String.format(java.util.Locale.US, "%.0f MB", mb);
+    }
+
+    private void injectSidebar() {
+        try {
+            String js = readAsset("llms/sidebar.js");
+            web.evaluateJavascript(js, null);
+        } catch (IOException e) {
+            MainActivity.addLog("[侧栏注入失败] " + e);
+        }
+    }
+
+    private String readAsset(String name) throws IOException {
+        try (InputStream in = getAssets().open(name)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return out.toString("UTF-8");
         }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (web != null) {
+            web.onResume();
+            web.resumeTimers();
+            web.invalidate();
+        }
         SharedPreferences sp = getSharedPreferences("llms", MODE_PRIVATE);
         int prefPort = parseInt(sp.getString("port", "8081"), 8081);
         if (starting) {
@@ -496,21 +573,38 @@ public class ChatActivity extends Activity {
         }
         if (MainActivity.serverRunning()) {
             port = MainActivity.serverPort > 0 ? MainActivity.serverPort : prefPort;
-            loadChat();
-        } else {
-            if (prefPort != port) {
-                port = prefPort;
+            // 插件开关可能在内核页/插件页改过，回到聊天时重建内核并刷新侧栏
+            Kernel.reload(this);
+            // 上次加载失败（黑屏）时，回到前台重新从零加载
+            if (!pageLoaded) {
                 loadedUrl = null;
+                pageRetries = 0;
             }
-            status.setText("服务未启动");
+            loadChat();
+            if (web != null) {
+                web.evaluateJavascript("window.llmsRefresh&&window.llmsRefresh()", null);
+            }
+            // 自动化：回到前台先检查一次，之后每 30 秒一次
+            ui.removeCallbacks(schedTick);
+            ui.post(schedTick);
+        } else if (!startAttempted) {
+            autoStart();
         }
     }
 
     @Override
+    protected void onPause() {
+        ui.removeCallbacks(schedTick);
+        if (web != null) {
+            web.onPause();
+            web.pauseTimers();
+        }
+        super.onPause();
+    }
+
+    @Override
     public void onBackPressed() {
-        if (drawer.getVisibility() == View.VISIBLE) {
-            closeDrawer();
-        } else if (web != null && web.canGoBack()) {
+        if (web != null && web.canGoBack()) {
             web.goBack();
         } else {
             super.onBackPressed();
@@ -519,7 +613,12 @@ public class ChatActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        ui.removeCallbacksAndMessages(null);
         if (web != null) {
+            ViewGroup parent = (ViewGroup) web.getParent();
+            if (parent != null) {
+                parent.removeView(web);
+            }
             web.destroy();
             web = null;
         }

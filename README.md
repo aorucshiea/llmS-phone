@@ -6,7 +6,7 @@ A minimal **Android** companion for [llmS](https://github.com/aorucshiea/llmS): 
 
 One APK = a chat-first launcher + the official llama.cpp Android arm64 binaries. Open the app and you land in **llama.cpp's official Llama Chat UI**; the left drawer is a model list (not a conversation list), so you can load a GGUF with one tap.
 
-## Status (v0.1.5)
+## Status (v0.1.6)
 
 - **Opens straight into chat** — no placeholder page; models auto-load on launch
 - **Left drawer = model list**, matching the desktop sidebar: model name, size / quant / GGUF, a load button, and settings at the bottom
@@ -17,9 +17,12 @@ One APK = a chat-first launcher + the official llama.cpp Android arm64 binaries.
 - **Check for updates**: queries GitHub Releases, downloads the new APK in-app and hands it to the system installer; every failure shows an explicit dialog
 - Configure context / threads / port
 - Start / stop a local llama-server; live log view
-- Single server, CPU backend, foreground only
+- **DSH-style kernel**: everything is a plugin — models, runtime, scheduler, workspace and UI pages; presets plus per-plugin toggles
+- **Automation** (interval / daily / weekly / cron) and **workspaces** (SAF folder + per-workspace session filtering)
+- **Language**: follow the system, or force Chinese / English in settings
+- **Automatic backend**: CPU with big-core affinity (`--cpu-range`) on every phone; devices with **Vulkan 1.2+** offload layers to the GPU (`-ngl 99`, toggle in settings); Vulkan 1.1 / no Vulkan falls back to CPU
 
-**Verified** on the Android emulator (x86_64) for v0.1.5: chat-first launch, official Llama Chat UI, streaming reply, model switching from the drawer. On a real device (iQOO Z3 / V2073A, Android 13, arm64): install, bundled `llama-server` startup, inference, search → download, and check update → download → system installer.
+**Verified**: v0.1.5 CPU path was verified on the Android emulator (x86_64) and on a real device (iQOO Z3 / V2073A, Android 13, arm64) — install, `llama-server` startup, inference, search → download, update → system installer. v0.1.6 adds the Vulkan backend and big-core scheduling; the build passes and the APK is published, but real-device GPU verification is still pending (the emulator only exposes software Vulkan).
 
 ![Official chat UI](docs/chat_official.png)
 ![Model drawer](docs/drawer.png)
@@ -28,7 +31,7 @@ One APK = a chat-first launcher + the official llama.cpp Android arm64 binaries.
 ![Update check](docs/update_new.png)
 ![System installer](docs/update_install.png)
 
-Not included yet: plugins, MCP, multi-line routing, workspaces, background service, GPU backends.
+Not included yet: MNN/QNN NPU backends, background service, multi-line routing (desktop only).
 
 ## How it works
 
@@ -102,7 +105,7 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 
 一个 APK = 聊天首屏 + llama.cpp 官方 Android arm64 预编译产物。打开就是 **llama.cpp 官方 Llama Chat 界面**；左侧抽屉是模型列表（不是会话列表），点一下「加载」即可。
 
-## 当前能力（v0.1.5）
+## 当前能力（v0.1.6）
 
 - **打开即聊天**：没有空白占位页，启动时自动加载上次使用的模型
 - **左侧抽屉 = 模型列表**，对齐桌面版侧栏：模型名、大小 / 量化 / GGUF、加载按钮，底部「设置」
@@ -113,9 +116,12 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 - **检查更新**：查询 GitHub Releases，应用内下载新 APK 并拉起系统安装器；网络/解析/下载失败都有明确弹窗
 - 设置上下文 / 线程 / 端口
 - 启动 / 停止本地 llama-server，实时日志
-- 单服务、CPU 后端、仅前台运行
+- **DSH 式内核**：一切皆插件——模型、运行时、调度、工作区、UI 页面都可插拔，支持预设与单插件开关
+- **自动化**（间隔 / 每天 / 每周 / cron）与**工作区**（SAF 目录 + 按工作区过滤会话）
+- **语言**：跟随系统，或在设置里强制中文 / English
+- **自动后端**：所有手机走 CPU 并自动绑大核（`--cpu-range`）；**Vulkan 1.2+** 设备自动 `-ngl 99` 卸载到 GPU（设置里可关）；Vulkan 1.1 或不支持则回退 CPU
 
-**已验证**：v0.1.5 在 Android 模拟器（x86_64）上验证了聊天首屏、官方 Llama Chat 界面、流式回复、抽屉切换模型；真机 iQOO Z3（V2073A，Android 13，arm64）验证了安装、内置 `llama-server` 启动、推理、搜索下载，以及「检查更新 → 下载 → 系统安装器」全链路。
+**已验证**：v0.1.5 的 CPU 路径在 Android 模拟器（x86_64）和真机 iQOO Z3（V2073A，Android 13，arm64）上验证了安装、`llama-server` 启动、推理、搜索下载，以及「检查更新 → 下载 → 系统安装器」全链路。v0.1.6 增加 Vulkan 后端和大核调度，构建通过并发布 APK，但真机 GPU 效果仍待验证（模拟器只有软件 Vulkan）。
 
 ![官方聊天界面](docs/chat_official.png)
 ![模型抽屉](docs/drawer.png)
@@ -124,7 +130,7 @@ llmS 的 **Android 最小实现**：不依赖电脑，直接在手机上跑 llam
 ![检查更新](docs/update_new.png)
 ![系统安装器](docs/update_install.png)
 
-暂未包含：插件、MCP、多线路、工作区、后台服务、GPU 后端。
+暂未包含：MNN/QNN NPU 后端、后台服务、多线路（桌面版专属）。
 
 ## 原理
 

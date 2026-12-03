@@ -72,14 +72,16 @@ public class DownloadActivity extends Activity {
         root.setBackgroundColor(0xFF101014);
 
         TextView title = new TextView(this);
-        title.setText("下载模型");
+        title.setText(I18n.t(this, "下载模型", "Download model"));
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         title.setTextColor(0xFFF2F2F2);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("在 Hugging Face 上搜索 GGUF，选文件直接下载");
+        sub.setText(I18n.t(this,
+                "在 Hugging Face 上搜索 GGUF，选文件直接下载",
+                "Search GGUF on Hugging Face and download files directly"));
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         sub.setTextColor(0xFF8E8E98);
         sub.setPadding(0, dp(2), 0, dp(8));
@@ -88,13 +90,13 @@ public class DownloadActivity extends Activity {
         LinearLayout searchRow = new LinearLayout(this);
         searchRow.setOrientation(LinearLayout.HORIZONTAL);
         query = new EditText(this);
-        query.setHint("例如 qwen2.5 7b");
+        query.setHint(I18n.t(this, "例如 qwen2.5 7b", "e.g. qwen2.5 7b"));
         query.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         query.setSingleLine(true);
         searchRow.addView(query, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button go = new Button(this);
-        go.setText("搜索");
+        go.setText(I18n.t(this, "搜索", "Search"));
         go.setAllCaps(false);
         go.setOnClickListener(v -> search());
         searchRow.addView(go);
@@ -104,14 +106,16 @@ public class DownloadActivity extends Activity {
         optRow.setOrientation(LinearLayout.HORIZONTAL);
         optRow.setGravity(Gravity.CENTER_VERTICAL);
         mirror = new CheckBox(this);
-        mirror.setText("镜像");
+        mirror.setText(I18n.t(this, "镜像", "Mirror"));
         mirror.setTextColor(0xFFB9B9C0);
         mirror.setChecked(true);
         optRow.addView(mirror);
         sort = new Spinner(this);
         ArrayAdapter<String> ad = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"最佳匹配", "最多下载", "最近更新"});
+                new String[]{I18n.t(this, "最佳匹配", "Best match"),
+                        I18n.t(this, "最多下载", "Most downloads"),
+                        I18n.t(this, "最近更新", "Recently updated")});
         sort.setAdapter(ad);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 dp(150), ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -140,7 +144,7 @@ public class DownloadActivity extends Activity {
         dlRow.addView(bar, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         cancelBtn = new Button(this);
-        cancelBtn.setText("取消");
+        cancelBtn.setText(I18n.t(this, "取消", "Cancel"));
         cancelBtn.setAllCaps(false);
         cancelBtn.setOnClickListener(v -> cancel());
         dlRow.addView(cancelBtn);
@@ -171,10 +175,11 @@ public class DownloadActivity extends Activity {
     private void search() {
         String q = query.getText().toString().trim();
         if (q.isEmpty()) {
-            status.setText("先输入模型名，例如 qwen2.5 7b");
+            status.setText(I18n.t(this, "先输入模型名，例如 qwen2.5 7b",
+                    "Enter a model name, e.g. qwen2.5 7b"));
             return;
         }
-        status.setText("正在搜索…");
+        status.setText(I18n.t(this, "正在搜索…", "Searching…"));
         results.removeAllViews();
         final String url = base() + "/api/models?search=" + enc(q) + "&filter=gguf&limit=30" + sortParam();
         new Thread(() -> {
@@ -182,16 +187,20 @@ public class DownloadActivity extends Activity {
                 JSONArray arr = new JSONArray(get(url));
                 runOnUiThread(() -> renderHits(arr));
             } catch (Exception e) {
-                runOnUiThread(() -> status.setText("搜索失败：" + e.getMessage()));
+                runOnUiThread(() -> status.setText(
+                        I18n.t(this, "搜索失败：", "Search failed: ") + e.getMessage()));
             }
         }).start();
     }
 
     private void renderHits(JSONArray arr) {
         results.removeAllViews();
-        status.setText("找到 " + arr.length() + " 个 GGUF 仓库");
+        status.setText(I18n.t(this, "找到 ", "Found ") + arr.length()
+                + I18n.t(this, " 个 GGUF 仓库", " GGUF repos"));
         if (arr.length() == 0) {
-            addText("没有结果，换个关键词或取消「镜像」再试。", 12, 0xFF8E8E98);
+            addText(I18n.t(this,
+                    "没有结果，换个关键词或取消「镜像」再试。",
+                    "No results. Try another keyword or turn off Mirror."), 12, 0xFF8E8E98);
             return;
         }
         for (int i = 0; i < arr.length(); i++) {
@@ -227,7 +236,8 @@ public class DownloadActivity extends Activity {
         name.setTextColor(0xFFEDEDED);
         left.addView(name);
         TextView meta = new TextView(this);
-        meta.setText("下载 " + downloads + (updated.isEmpty() ? "" : " · " + updated));
+        meta.setText(I18n.t(this, "下载 ", "Downloads ") + downloads
+                + (updated.isEmpty() ? "" : " · " + updated));
         meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         meta.setTextColor(0xFF8E8E98);
         left.addView(meta);
@@ -235,7 +245,7 @@ public class DownloadActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Button files = new Button(this);
-        files.setText("查看文件");
+        files.setText(I18n.t(this, "查看文件", "View files"));
         files.setAllCaps(false);
         files.setOnClickListener(v -> loadFiles(id));
         card.addView(files);
@@ -247,7 +257,7 @@ public class DownloadActivity extends Activity {
     }
 
     private void loadFiles(String repo) {
-        status.setText("正在读取文件列表…");
+        status.setText(I18n.t(this, "正在读取文件列表…", "Loading file list…"));
         final String base = base();
         final String url = base + "/api/models/" + repo + "?blobs=true";
         new Thread(() -> {
@@ -262,7 +272,8 @@ public class DownloadActivity extends Activity {
                 final JSONArray files = siblings;
                 runOnUiThread(() -> showFiles(repo, base, files));
             } catch (Exception e) {
-                runOnUiThread(() -> status.setText("读取失败：" + e.getMessage()));
+                runOnUiThread(() -> status.setText(
+                        I18n.t(this, "读取失败：", "Load failed: ") + e.getMessage()));
             }
         }).start();
     }
@@ -309,10 +320,11 @@ public class DownloadActivity extends Activity {
 
     private void showFiles(String repo, String base, JSONArray files) {
         if (files.length() == 0) {
-            status.setText("这个仓库里没有 .gguf 文件");
+            status.setText(I18n.t(this, "这个仓库里没有 .gguf 文件",
+                    "No .gguf files in this repo"));
             return;
         }
-        status.setText(files.length() + " 个 GGUF 文件");
+        status.setText(files.length() + I18n.t(this, " 个 GGUF 文件", " GGUF files"));
         final String[] labels = new String[files.length()];
         final String[] names = new String[files.length()];
         final long[] sizes = new long[files.length()];
@@ -330,12 +342,12 @@ public class DownloadActivity extends Activity {
 
     private void startDownload(String base, String repo, String file, long size) {
         if (downloading) {
-            toast("已有下载在进行");
+            toast(I18n.t(this, "已有下载在进行", "A download is already running"));
             return;
         }
         File dir = new File(getFilesDir(), "models");
         if (!dir.isDirectory() && !dir.mkdirs()) {
-            toast("无法创建模型目录");
+            toast(I18n.t(this, "无法创建模型目录", "Cannot create model folder"));
             return;
         }
         File out = unique(dir, safeName(file));
@@ -344,7 +356,7 @@ public class DownloadActivity extends Activity {
         cancelled = false;
         downloading = true;
         showProgress(true);
-        status.setText("开始下载：" + out.getName());
+        status.setText(I18n.t(this, "开始下载：", "Downloading: ") + out.getName());
         new Thread(() -> {
             HttpURLConnection conn = null;
             FileOutputStream fos = null;
@@ -392,9 +404,10 @@ public class DownloadActivity extends Activity {
                 runOnUiThread(() -> {
                     downloading = false;
                     showProgress(false);
-                    status.setText("下载完成：" + out.getName() + "（" + mb(g) + "）");
+                    status.setText(I18n.t(this, "下载完成：", "Downloaded: ") + out.getName()
+                            + "（" + mb(g) + "）");
                     setResult(RESULT_OK, new Intent().putExtra("model", out.getAbsolutePath()));
-                    toast("已下载到 models/");
+                    toast(I18n.t(this, "已下载到 models/", "Saved to models/"));
                 });
             } catch (Exception e) {
                 try {
@@ -408,7 +421,9 @@ public class DownloadActivity extends Activity {
                 runOnUiThread(() -> {
                     downloading = false;
                     showProgress(false);
-                    status.setText(wasCancel ? "已取消下载" : "下载失败：" + e.getMessage());
+                    status.setText(wasCancel
+                            ? I18n.t(this, "已取消下载", "Download cancelled")
+                            : I18n.t(this, "下载失败：", "Download failed: ") + e.getMessage());
                 });
             } finally {
                 activeConn = null;
@@ -441,9 +456,9 @@ public class DownloadActivity extends Activity {
     private void updateProgress(long got, long total) {
         if (total > 0) {
             bar.setProgress((int) Math.min(100, got * 100 / total));
-            status.setText("下载中 " + mb(got) + " / " + mb(total));
+            status.setText(I18n.t(this, "下载中 ", "Downloading ") + mb(got) + " / " + mb(total));
         } else {
-            status.setText("下载中 " + mb(got));
+            status.setText(I18n.t(this, "下载中 ", "Downloading ") + mb(got));
         }
     }
 

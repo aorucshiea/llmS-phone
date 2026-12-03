@@ -19,11 +19,15 @@ import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -91,8 +95,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    public static String logs() {
+        synchronized (LOG) {
+            return LOG.toString();
+        }
+    }
+
     private EditText ctxInput;
     private EditText threadsInput;
+    private CheckBox gpuToggle;
     private EditText portInput;
     private TextView modelText;
     private TextView statusText;
@@ -121,7 +132,7 @@ public class MainActivity extends Activity {
             openDownloader();
         }
         if (server != null) {
-            statusText.setText("服务已在运行");
+            statusText.setText(I18n.t(this, "服务已在运行", "Service is running"));
         }
         renderLog();
     }
@@ -149,7 +160,7 @@ public class MainActivity extends Activity {
         titleRow.addView(title, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Button checkUpdate = new Button(this);
-        checkUpdate.setText("检查更新");
+        checkUpdate.setText(I18n.t(this, "检查更新", "Check updates"));
         checkUpdate.setAllCaps(false);
         checkUpdate.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         checkUpdate.setOnClickListener(v -> checkUpdate());
@@ -157,11 +168,50 @@ public class MainActivity extends Activity {
         root.addView(titleRow);
 
         TextView sub = new TextView(this);
-        sub.setText("本机 llama.cpp 推理 · 单文件 APK");
+        sub.setText(I18n.t(this,
+                "本机 llama.cpp 推理 · 单文件 APK",
+                "On-device llama.cpp inference · single-file APK"));
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         sub.setTextColor(0xFF8E8E98);
         sub.setPadding(0, dp(2), 0, dp(10));
         root.addView(sub);
+
+        // 界面语言：跟随系统 / 中文 / English
+        LinearLayout langRow = new LinearLayout(this);
+        langRow.setOrientation(LinearLayout.HORIZONTAL);
+        langRow.setGravity(Gravity.CENTER_VERTICAL);
+        langRow.setPadding(0, 0, 0, dp(10));
+        TextView langLabel = new TextView(this);
+        langLabel.setText(I18n.t(this, "语言", "Language"));
+        langLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        langLabel.setTextColor(0xFFB9B9C0);
+        langRow.addView(langLabel, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Spinner lang = new Spinner(this);
+        final String[] modes = {I18n.AUTO, I18n.ZH, I18n.EN};
+        String[] labels = {I18n.t(this, "跟随系统", "System"), "中文", "English"};
+        ArrayAdapter<String> langAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, labels);
+        lang.setAdapter(langAdapter);
+        String curMode = I18n.mode(this);
+        for (int i = 0; i < modes.length; i++) {
+            if (modes[i].equals(curMode)) lang.setSelection(i);
+        }
+        lang.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, android.view.View view,
+                                       int position, long id) {
+                if (modes[position].equals(I18n.mode(MainActivity.this))) return;
+                I18n.setMode(MainActivity.this, modes[position]);
+                recreate();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        langRow.addView(lang);
+        root.addView(langRow);
 
         modelText = new TextView(this);
         modelText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -172,12 +222,12 @@ public class MainActivity extends Activity {
         LinearLayout pickRow = new LinearLayout(this);
         pickRow.setOrientation(LinearLayout.HORIZONTAL);
         Button pick = new Button(this);
-        pick.setText("选择本地模型");
+        pick.setText(I18n.t(this, "选择本地模型", "Pick local model"));
         pick.setAllCaps(false);
         pick.setOnClickListener(v -> pickModel());
         pickRow.addView(pick, weight());
         Button download = new Button(this);
-        download.setText("下载模型");
+        download.setText(I18n.t(this, "下载模型", "Download model"));
         download.setAllCaps(false);
         download.setOnClickListener(v -> openDownloader());
         pickRow.addView(download, weight());
@@ -187,25 +237,34 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setPadding(0, dp(8), 0, dp(4));
         ctxInput = num("上下文 4096", 1);
-        threadsInput = num("线程 自动", 1);
+        threadsInput = num(I18n.t(this, "线程（0=自动大核）", "Threads (0 = auto)"), 1);
         portInput = num("端口 8081", 1);
         row.addView(ctxInput);
         row.addView(threadsInput);
         row.addView(portInput);
         root.addView(row);
 
+        boolean vulkan = DeviceProfile.supportsVulkan12(this);
+        gpuToggle = new CheckBox(this);
+        gpuToggle.setText(vulkan
+                ? I18n.t(this, "GPU 加速（Vulkan，实验）", "GPU acceleration (Vulkan, experimental)")
+                : I18n.t(this, "GPU 加速（本机不支持 Vulkan 1.2）", "GPU acceleration (Vulkan 1.2 not supported)"));
+        gpuToggle.setChecked(vulkan);
+        gpuToggle.setEnabled(vulkan);
+        root.addView(gpuToggle);
+
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         Button start = new Button(this);
-        start.setText("启动");
+        start.setText(I18n.t(this, "启动", "Start"));
         start.setAllCaps(false);
         start.setOnClickListener(v -> startServer());
         Button stop = new Button(this);
-        stop.setText("停止");
+        stop.setText(I18n.t(this, "停止", "Stop"));
         stop.setAllCaps(false);
         stop.setOnClickListener(v -> stopServer());
         Button chat = new Button(this);
-        chat.setText("打开聊天");
+        chat.setText(I18n.t(this, "打开聊天", "Open chat"));
         chat.setAllCaps(false);
         chat.setOnClickListener(v -> openChat());
         actions.addView(start, weight());
@@ -264,6 +323,9 @@ public class MainActivity extends Activity {
         ctxInput.setText(sp.getString("ctx", "4096"));
         threadsInput.setText(sp.getString("threads", "0"));
         portInput.setText(sp.getString("port", "8081"));
+        if (gpuToggle != null) {
+            gpuToggle.setChecked(gpuToggle.isEnabled() && sp.getBoolean("gpu", true));
+        }
         // adb / 自动化测试：允许 --es model <绝对路径> 直接指定模型
         Intent it = getIntent();
         String extra = it == null ? null : it.getStringExtra("model");
@@ -328,16 +390,22 @@ public class MainActivity extends Activity {
         e.putString("ctx", ctxInput.getText().toString());
         e.putString("threads", threadsInput.getText().toString());
         e.putString("port", portInput.getText().toString());
+        if (gpuToggle != null) {
+            e.putBoolean("gpu", gpuToggle.isChecked());
+        }
         e.apply();
     }
 
     private void refreshModel() {
         if (modelFile == null || !modelFile.isFile()) {
-            modelText.setText("模型：未选择（先点下面按钮选一个 .gguf）");
+            modelText.setText(I18n.t(this,
+                "模型：未选择（先点下面按钮选一个 .gguf）",
+                "Model: none selected (pick a .gguf below)"));
             return;
         }
         long mb = modelFile.length() / (1024 * 1024);
-        modelText.setText("模型：" + modelFile.getName() + "  ·  " + mb + " MB");
+        modelText.setText(I18n.t(this, "模型：", "Model: ")
+                + modelFile.getName() + "  ·  " + mb + " MB");
     }
 
     private void pickModel() {
@@ -387,7 +455,7 @@ public class MainActivity extends Activity {
             return;
         }
         File out = new File(dir, name);
-        statusText.setText("正在复制模型：" + name);
+        statusText.setText(I18n.t(this, "正在复制模型：", "Copying model: ") + name);
         append("开始复制 " + name + " → " + out.getAbsolutePath());
         new Thread(() -> {
             try (InputStream in = getContentResolver().openInputStream(uri);
@@ -405,19 +473,20 @@ public class MainActivity extends Activity {
                     if (total - mark >= 64L * 1024 * 1024) {
                         mark = total;
                         long mb = total / (1024 * 1024);
-                        runOnUiThread(() -> statusText.setText("正在复制… " + mb + " MB"));
+                        runOnUiThread(() -> statusText.setText(
+                I18n.t(MainActivity.this, "正在复制… ", "Copying… ") + mb + " MB"));
                     }
                 }
                 runOnUiThread(() -> {
                     modelFile = out;
                     save();
                     refreshModel();
-                    statusText.setText("模型已就绪：" + name);
+                    statusText.setText(I18n.t(this, "模型已就绪：", "Model ready: ") + name);
                     append("复制完成：" + out.getAbsolutePath());
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    statusText.setText("复制失败：" + e.getMessage());
+                    statusText.setText(I18n.t(this, "复制失败：", "Copy failed: ") + e.getMessage());
                     append("[错误] " + e);
                 });
             }
@@ -453,9 +522,15 @@ public class MainActivity extends Activity {
         int port = parseInt(portInput, 8081);
         int ctx = parseInt(ctxInput, 4096);
         int threads = parseInt(threadsInput, 0);
+        boolean autoThreads = threads <= 0;
+        if (autoThreads) threads = DeviceProfile.recommendedThreads();
+        boolean gpu = gpuToggle != null && gpuToggle.isChecked()
+                && DeviceProfile.supportsVulkan12(this);
         File bin = new File(getApplicationInfo().nativeLibraryDir, "libllama-server.so");
         if (!bin.isFile()) {
-            statusText.setText("缺少 llama-server：这个 APK 没有正确打包 native 库");
+            statusText.setText(I18n.t(this,
+                "缺少 llama-server：这个 APK 没有正确打包 native 库",
+                "Missing llama-server: native library not packaged properly"));
             return;
         }
         List<String> cmd = new ArrayList<>();
@@ -469,12 +544,27 @@ public class MainActivity extends Activity {
         cmd.add("-c");
         cmd.add(String.valueOf(ctx));
         cmd.add("--jinja");
-        if (threads > 0) {
-            cmd.add("-t");
-            cmd.add(String.valueOf(threads));
+        // Vulkan 1.2+ 才启用 GPU 卸载；其余设备走 CPU
+        cmd.add("-ngl");
+        cmd.add(gpu ? "99" : "0");
+        // 0 = 自动：用大核数量，并尝试把线程绑到大核
+        cmd.add("-t");
+        cmd.add(String.valueOf(threads));
+        if (autoThreads) {
+            String range = DeviceProfile.bigCoreRange();
+            String mask = range == null ? DeviceProfile.bigCoreMaskHex() : null;
+            if (range != null) {
+                cmd.add("--cpu-range");
+                cmd.add(range);
+            } else if (mask != null) {
+                cmd.add("-C");
+                cmd.add(mask);
+            }
         }
         append("启动：" + String.join(" ", cmd));
-        statusText.setText("正在启动（首次加载模型需要一些时间）…");
+        statusText.setText(I18n.t(this,
+                "正在启动（首次加载模型需要一些时间）…",
+                "Starting (first load may take a while)…"));
         save();
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
@@ -506,14 +596,14 @@ public class MainActivity extends Activity {
                     if (server == p) {
                         server = null;
                         serverPort = 0;
-                        statusText.setText("服务已停止");
+                        statusText.setText(I18n.t(this, "服务已停止", "Service stopped"));
                     }
                 });
             }).start();
-            statusText.setText("服务启动中，端口 " + port);
+            statusText.setText(I18n.t(this, "服务启动中，端口 ", "Service starting on port ") + port);
         } catch (Exception e) {
             server = null;
-            statusText.setText("启动失败：" + e.getMessage());
+            statusText.setText(I18n.t(this, "启动失败：", "Start failed: ") + e.getMessage());
             append("[错误] " + e);
         }
     }
@@ -527,7 +617,7 @@ public class MainActivity extends Activity {
         server = null;
         serverPort = 0;
         p.destroy();
-        statusText.setText("正在停止服务…");
+        statusText.setText(I18n.t(this, "正在停止服务…", "Stopping service…"));
         append("已请求停止服务");
         new Thread(() -> {
             try {
@@ -623,7 +713,7 @@ public class MainActivity extends Activity {
     }
 
     private void checkUpdate() {
-        statusText.setText("正在检查更新…");
+        statusText.setText(I18n.t(this, "正在检查更新…", "Checking updates…"));
         new Thread(() -> {
             try {
                 JSONObject o = new JSONObject(httpGet(updateApi));
@@ -658,7 +748,8 @@ public class MainActivity extends Activity {
                 final String msg = notes;
                 runOnUiThread(() -> {
                     String cur = currentVersion();
-                    statusText.setText("当前 v" + cur + " · 最新 " + ft);
+                    statusText.setText(I18n.t(this, "当前 v", "Current v") + cur
+                + I18n.t(this, " · 最新 ", " · latest ") + ft);
                     if (!versionNewer(cur, ft)) {
                         new AlertDialog.Builder(this)
                                 .setTitle("已是最新版本")
@@ -683,7 +774,7 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    statusText.setText("检查更新失败");
+                    statusText.setText(I18n.t(this, "检查更新失败", "Update check failed"));
                     showError("检查更新失败", e.getMessage()
                             + "\n\n请检查网络连接，或稍后重试。");
                 });
@@ -705,7 +796,7 @@ public class MainActivity extends Activity {
                 android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
         TextView tv = new TextView(this);
-        tv.setText("准备下载…");
+        tv.setText(I18n.t(this, "准备下载…", "Preparing download…"));
         tv.setTextColor(0xFFDDDDDD);
         tv.setPadding(dp(20), dp(12), dp(20), dp(4));
         LinearLayout box = new LinearLayout(this);
@@ -769,7 +860,7 @@ public class MainActivity extends Activity {
                             if (t > 0) {
                                 bar.setProgress((int) Math.min(100, g * 100 / t));
                             }
-                            tv.setText("下载中 " + mb(g) + (t > 0 ? " / " + mb(t) : ""));
+                            tv.setText(I18n.t(this, "下载中 ", "Downloading ") + mb(g) + (t > 0 ? " / " + mb(t) : ""));
                         });
                     }
                 }
@@ -780,7 +871,7 @@ public class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     dlg.dismiss();
-                    statusText.setText("更新已下载");
+                    statusText.setText(I18n.t(this, "更新已下载", "Update downloaded"));
                     installApk(out);
                 });
             } catch (Exception e) {
@@ -788,9 +879,9 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     dlg.dismiss();
                     if (updateCancelled) {
-                        statusText.setText("已取消更新下载");
+                        statusText.setText(I18n.t(this, "已取消更新下载", "Update download cancelled"));
                     } else {
-                        statusText.setText("下载更新失败");
+                        statusText.setText(I18n.t(this, "下载更新失败", "Update download failed"));
                         showError("下载更新失败", e.getMessage());
                     }
                 });
